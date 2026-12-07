@@ -7,6 +7,22 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
+## 2.1.3 — 2026-12-07
+
+### Changed
+- `/build` hands a pull request off through `references/local-ci-handoff.md` when a project has
+  selected local CI: the report must pass and verify against the pushed head SHA before the pull
+  request is opened as ready. Projects without local CI keep their normal workflow.
+
+### Security
+- The development lockfile moves `filelock` from 4.2.4 to 4.3.3, clearing 30 known advisories
+  reported by `pip-audit`. `filelock` is a development-only dependency and is not installed with
+  the package.
+
+### Fixed
+- `uv.lock` on `main` recorded the project as 2.1.0; it now matches `pyproject.toml`.
+- Install instructions pin the current tag instead of `v2.1.0`.
+
 ## 2.1.2 — 2026-11-15
 
 ### Fixed
