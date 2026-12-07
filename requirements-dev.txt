@@ -34,7 +34,7 @@ cryptography==50.0.0
     # via pyjwt
 distlib==0.4.3
     # via virtualenv
-filelock==4.2.4
+filelock==4.3.3
     # via
     #   python-discovery
     #   virtualenv
