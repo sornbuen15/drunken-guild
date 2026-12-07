@@ -44,7 +44,7 @@ Replan preserves valid work when requirements change instead of restarting the p
 ## Install
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.1.0
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.1.3
 drunken-install all
 drunken-doctor
 ```
