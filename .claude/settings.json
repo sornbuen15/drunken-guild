@@ -60,7 +60,11 @@
       "Read(**/.env)",
       "Edit(./.env)",
       "Edit(./.env.local)",
-      "Edit(**/.env)"
+      "Edit(**/.env)",
+      "Read(~/.drunken/**)",
+      "Edit(~/.drunken/**)",
+      "Bash(op read:*)",
+      "Bash(op item get:*)"
     ]
   },
   "hooks": {
