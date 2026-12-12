@@ -12,7 +12,11 @@ first step of the old order — evaluated before away mode, before
 be able to authorise ``rm -rf``. With the remote half gone, the floor is the
 whole file, and it answers the same three questions it always did:
 
-1. Does a deny rule match this call? Then ``deny``, whatever the mode.
+1. Does a deny rule match this call? Then ``deny``, whatever the mode. The
+   secret floor (``.env*``, ``~/.drunken``, ``**/age/keys.txt``, ``op read``,
+   ``op item get``) is built in and checked first, so it holds in a project
+   with no ``.claude/settings.json`` and no project rule can remove it
+   (DG-577).
 2. Can this call be read at all? A ``Bash`` with no command and a ``Read`` with
    no path match *no* rule — deny rules included — so they are refused rather
    than waved past the floor they were meant to hit (DG-321).
@@ -73,6 +77,13 @@ UNREADABLE_KEYS: Final = {
 DENIED_BY_RULE = (
     "Blocked by a deny rule in .claude/settings.json. Nothing overrides this "
     "one — if it genuinely needs to happen, raise it with the Boss directly."
+)
+
+DENIED_BY_FLOOR = (
+    "Blocked by the secret floor built into drunken-hook (.env*, ~/.drunken, "
+    "age keys, op read, op item get). It applies in every project and no "
+    "project rule can lift it — raise it with the Boss directly if it "
+    "genuinely needs to happen."
 )
 
 UNREADABLE = (
@@ -1238,7 +1249,11 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # permission.
     cwd = str(payload.get("cwd") or "")
 
-    # 1. Deny, before anything else and regardless of mode.
+    # 1. Deny, before anything else and regardless of mode. The built-in
+    # secret floor first (DG-577): it is not read from `rules`, so no project
+    # settings file -- present, absent or permissive -- can remove it.
+    if pr.is_denied(tool_name, tool_input, pr.builtin_deny_rules(cwd)):
+        return Decision("deny", DENIED_BY_FLOOR)
     if pr.is_denied(tool_name, tool_input, rules.deny):
         return Decision("deny", DENIED_BY_RULE)
 

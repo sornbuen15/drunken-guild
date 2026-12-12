@@ -398,8 +398,14 @@ class Rule:
         if raw is None:
             return False
 
-        candidate = os.path.normpath(os.path.join(self.base_dir or "", raw))
-        pattern = self.specifier
+        # DG-577: `~` is the home directory, on both sides. Claude Code spells
+        # a home-relative rule `Read(~/...)`, and a tool may hand over the
+        # same spelling; joined to a base directory either one becomes a
+        # directory literally named `~` inside the project, and misses.
+        candidate = os.path.normpath(
+            os.path.join(self.base_dir or "", os.path.expanduser(raw))
+        )
+        pattern = os.path.expanduser(self.specifier)
 
         # An unanchored `**/...` rule is about the file's name at any depth,
         # so joining it to a base directory would defeat it. Everything else
@@ -497,6 +503,43 @@ def load_layered_rules(project_dir: Path | str) -> Rules:
     tracked = load_rules(base / "settings.json")
     local = load_rules(base / LOCAL_SETTINGS_FILENAME)
     return Rules(allow=[*tracked.allow, *local.allow], deny=tracked.deny)
+
+
+#: DG-577 / DG-565: the secret deny floor every project gets, whether or not
+#: it tracks a `.claude/settings.json` -- REQ-019 forbids tracking `.claude/`
+#: in a guild project, so a floor read from that file was no floor anywhere
+#: but here. Spelled as ordinary rules so they match exactly the way a
+#: settings rule would; :func:`builtin_deny_rules` binds them to a project.
+#: Each path pattern is denied to both `Read` and the `Edit` family.
+BUILTIN_DENY_PATHS: Final = (
+    "**/.env*",
+    ".env*",
+    "~/.drunken",
+    "~/.drunken/**",
+    "**/age/keys.txt",
+)
+
+#: `op read` and `op item get` print a secret to the agent. `op run` -- the
+#: way a registered MCP server receives its credential without the agent
+#: seeing it -- is deliberately absent.
+BUILTIN_DENY_COMMANDS: Final = (
+    "Bash(op read:*)",
+    "Bash(op item get:*)",
+)
+
+
+def builtin_deny_rules(project_dir: Optional[str] = None) -> list[Rule]:
+    """The built-in secret floor, with relative patterns bound to
+    *project_dir*. No settings file is read: nothing a project writes can add
+    to or take away from this list."""
+    base = project_dir or None
+    rules = [
+        Rule.parse(f"{tool}({pattern})", base_dir=base)
+        for pattern in BUILTIN_DENY_PATHS
+        for tool in ("Read", EDIT_TOOL_CANONICAL)
+    ]
+    rules.extend(Rule.parse(raw, base_dir=base) for raw in BUILTIN_DENY_COMMANDS)
+    return rules
 
 
 def _segments(tool_name: str, tool_input: dict[str, Any]) -> list[dict[str, Any]]:
