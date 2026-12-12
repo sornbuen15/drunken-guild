@@ -128,6 +128,16 @@ class TestWrappedSecretReadsAreDenied:
             'op run -- bash -c "op read op://vault/item/field"',
             "bash -c 'op read op://vault/item/field'",
             "echo hi; sh -c 'echo x && op item get alpha'",
+            # Re-review of PR #252: prefix programs and assignments that run
+            # the rest of the line as the command.
+            "env op read op://vault/item/field",
+            "env -i PATH=/usr/bin op read op://vault/item/field",
+            "exec op read op://vault/item/field",
+            "command op item get alpha",
+            "nohup op read op://vault/item/field",
+            "TOKEN=1 op read op://vault/item/field",
+            "op run -- env op read op://vault/item/field",
+            'op run --title "--" -- op read op://vault/item/field',
         ],
     )
     def test_a_wrapped_secret_read_is_denied(self, tmp_path, command) -> None:

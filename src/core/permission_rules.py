@@ -28,6 +28,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -550,23 +551,62 @@ _SHELL_C_PROGRAMS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _MAX_UNWRAP_STEPS: Final = 32
 
 
-def _inner_command(tokens: list[str]) -> Optional[str]:
-    """The command line *tokens* hands to another program to run, or None.
+#: Programs that run the rest of their line as the command, after their own
+#: options: `env op read ...` is `op read ...`. Re-review of PR #252.
+_PREFIX_PROGRAMS: Final = frozenset({"env", "exec", "command", "nohup"})
 
-    Two wrappers: ``op run [options] -- <command>`` (its exec target) and
-    ``sh|bash|... -c '<command>'``. Split out of :func:`wrapped_commands` to
-    keep that loop under the project's complexity limit.
+#: `env` options that consume the next token as their value.
+_ENV_OPTIONS_WITH_VALUE: Final = frozenset({"-u", "--unset", "-C", "--chdir", "-S"})
+
+_ASSIGNMENT: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _program_name(token: str) -> str:
+    return os.path.basename(token).lower().removesuffix(".exe")
+
+
+def _strip_prefixes(tokens: list[str]) -> list[str]:
+    """*tokens* without leading ``NAME=value`` assignments and prefix programs
+    (:data:`_PREFIX_PROGRAMS`) with their options."""
+    i = 0
+    while i < len(tokens):
+        if _ASSIGNMENT.match(tokens[i]):
+            i += 1
+            continue
+        if _program_name(tokens[i]) not in _PREFIX_PROGRAMS:
+            break
+        i += 1
+        while i < len(tokens) and tokens[i].startswith("-"):
+            i += 2 if tokens[i] in _ENV_OPTIONS_WITH_VALUE else 1
+    return tokens[i:]
+
+
+def _inner_commands(tokens: list[str]) -> list[str]:
+    """The command lines *tokens* hands to another program to run.
+
+    The line itself with prefixes stripped (:func:`_strip_prefixes`); for
+    ``op run [options] -- <command>``, the text after *every* ``--`` -- a
+    quoted option value can itself be ``--``, so the first one is not
+    necessarily the separator; for ``sh|bash|... -c '<command>'``, the
+    ``-c`` argument. Split out of :func:`wrapped_commands` to keep that loop
+    under the project's complexity limit.
     """
-    if not tokens:
-        return None
-    program = os.path.basename(tokens[0]).lower().removesuffix(".exe")
-    if program == "op" and len(tokens) > 1 and tokens[1] == "run" and "--" in tokens:
-        inner = tokens[tokens.index("--") + 1 :]
-        return shlex.join(inner) if inner else None
-    if program in _SHELL_C_PROGRAMS and "-c" in tokens:
-        index = tokens.index("-c") + 1
-        return tokens[index] if index < len(tokens) else None
-    return None
+    stripped = _strip_prefixes(tokens)
+    found = [shlex.join(stripped)] if stripped and stripped != tokens else []
+    if not stripped:
+        return found
+    program = _program_name(stripped[0])
+    if program == "op" and len(stripped) > 1 and stripped[1] == "run":
+        found.extend(
+            shlex.join(stripped[i + 1 :])
+            for i, token in enumerate(stripped)
+            if token == "--" and i + 1 < len(stripped)
+        )
+    elif program in _SHELL_C_PROGRAMS and "-c" in stripped:
+        index = stripped.index("-c") + 1
+        if index < len(stripped):
+            found.append(stripped[index])
+    return found
 
 
 def wrapped_commands(command: str) -> list[str]:
@@ -588,8 +628,7 @@ def wrapped_commands(command: str) -> list[str]:
             tokens = shlex.split(pending.pop(), posix=True)
         except ValueError:
             continue
-        inner = _inner_command(tokens)
-        if inner:
+        for inner in _inner_commands(tokens):
             found.append(inner)
             pending.extend(split_command(inner))
     return found
