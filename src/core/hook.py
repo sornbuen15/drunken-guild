@@ -1252,7 +1252,7 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # 1. Deny, before anything else and regardless of mode. The built-in
     # secret floor first (DG-577): it is not read from `rules`, so no project
     # settings file -- present, absent or permissive -- can remove it.
-    if pr.is_denied(tool_name, tool_input, pr.builtin_deny_rules(cwd)):
+    if pr.is_denied_by_builtin_floor(tool_name, tool_input, cwd):
         return Decision("deny", DENIED_BY_FLOOR)
     if pr.is_denied(tool_name, tool_input, rules.deny):
         return Decision("deny", DENIED_BY_RULE)

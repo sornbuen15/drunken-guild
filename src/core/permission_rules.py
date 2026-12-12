@@ -28,6 +28,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
@@ -540,6 +541,73 @@ def builtin_deny_rules(project_dir: Optional[str] = None) -> list[Rule]:
     ]
     rules.extend(Rule.parse(raw, base_dir=base) for raw in BUILTIN_DENY_COMMANDS)
     return rules
+
+
+#: Shells whose `-c` argument is a whole command line run in their place.
+_SHELL_C_PROGRAMS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+
+#: Ceiling on unwrap steps, so a pathological command cannot stall the hook.
+_MAX_UNWRAP_STEPS: Final = 32
+
+
+def _inner_command(tokens: list[str]) -> Optional[str]:
+    """The command line *tokens* hands to another program to run, or None.
+
+    Two wrappers: ``op run [options] -- <command>`` (its exec target) and
+    ``sh|bash|... -c '<command>'``. Split out of :func:`wrapped_commands` to
+    keep that loop under the project's complexity limit.
+    """
+    if not tokens:
+        return None
+    program = os.path.basename(tokens[0]).lower().removesuffix(".exe")
+    if program == "op" and len(tokens) > 1 and tokens[1] == "run" and "--" in tokens:
+        inner = tokens[tokens.index("--") + 1 :]
+        return shlex.join(inner) if inner else None
+    if program in _SHELL_C_PROGRAMS and "-c" in tokens:
+        index = tokens.index("-c") + 1
+        return tokens[index] if index < len(tokens) else None
+    return None
+
+
+def wrapped_commands(command: str) -> list[str]:
+    """Every command line run *inside* a wrapper somewhere in *command*.
+
+    Review of PR #252 (DG-577): ``op run`` stays allowed so a registered MCP
+    server can receive its credential, but the program it execs was never
+    looked at, so ``op run -- op read ...`` printed the secret exactly like a
+    bare ``op read``. Wrappers nest (``op run -- bash -c "op read ..."``), so
+    each inner command is split and unwrapped again. A segment that does not
+    tokenize is skipped: the ordinary segment scan still sees its text.
+    """
+    found: list[str] = []
+    pending = split_command(command)
+    steps = 0
+    while pending and steps < _MAX_UNWRAP_STEPS:
+        steps += 1
+        try:
+            tokens = shlex.split(pending.pop(), posix=True)
+        except ValueError:
+            continue
+        inner = _inner_command(tokens)
+        if inner:
+            found.append(inner)
+            pending.extend(split_command(inner))
+    return found
+
+
+def is_denied_by_builtin_floor(
+    tool_name: str, tool_input: dict[str, Any], project_dir: Optional[str] = None
+) -> bool:
+    """Whether the built-in secret floor refuses this call, wrappers included."""
+    rules = builtin_deny_rules(project_dir)
+    if is_denied(tool_name, tool_input, rules):
+        return True
+    if canonical_tool(tool_name) != "Bash":
+        return False
+    return any(
+        is_denied("Bash", {"command": inner}, rules)
+        for inner in wrapped_commands(str(tool_input.get("command", "")))
+    )
 
 
 def _segments(tool_name: str, tool_input: dict[str, Any]) -> list[dict[str, Any]]:

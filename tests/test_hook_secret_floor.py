@@ -115,6 +115,34 @@ class TestFloorHoldsWithNoProjectSettings:
         assert "built" in out["permissionDecisionReason"].lower()
 
 
+class TestWrappedSecretReadsAreDenied:
+    """Review of PR #252 (blocker): `op run` is allowed so an MCP server can
+    start, but the command it execs was never inspected -- `op run -- op read
+    ...` printed the secret exactly like a bare `op read`."""
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "op run -- op read op://vault/item/field",
+            "op run --env-file=alpha.env -- op item get alpha",
+            'op run -- bash -c "op read op://vault/item/field"',
+            "bash -c 'op read op://vault/item/field'",
+            "echo hi; sh -c 'echo x && op item get alpha'",
+        ],
+    )
+    def test_a_wrapped_secret_read_is_denied(self, tmp_path, command) -> None:
+        out = run_hook("Bash", {"command": command}, tmp_path)
+        assert out.get("permissionDecision") == "deny", out
+
+    def test_a_relative_dotenv_is_denied_even_without_a_cwd(self) -> None:
+        """`decide()` with no cwd in the payload: a bare `.env` has nothing to
+        resolve against, which is why `.env*` sits beside `**/.env*`."""
+        decision = hook.decide(
+            {"tool_name": "Read", "tool_input": {"file_path": ".env"}}, pr.Rules()
+        )
+        assert decision.permission == "deny"
+
+
 class TestFloorDoesNotOverreach:
     """The floor is narrow on purpose: what it does not name stays silent."""
 
@@ -124,6 +152,8 @@ class TestFloorDoesNotOverreach:
             "op run --env-file=alpha.env -- uv run drunken-jira-mcp",
             "op run -- uvx mcp-server-alpha",
             "op --version",
+            'op run -- bash -c "uv run drunken-jira-mcp"',
+            'git commit -m "deny op read in the hook"',
         ],
     )
     def test_op_run_launching_an_mcp_server_is_not_denied(
