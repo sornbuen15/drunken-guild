@@ -3,7 +3,8 @@
 The guild and its infra are ready for production use when every criterion below passes. Re-run the
 whole gate after every merge to `develop` and after every reinstall, and record the run at the end
 of this file. A criterion passes on evidence (command, exit code, output tail, `git rev-parse HEAD`),
-never on a claim. A check that could not run is `not_run` with the reason.
+never on a claim. Every result is one of `pass`, `fail` or `not_run`: a criterion passes only when
+every part of it passes, and a check that could not run is `not_run` with the reason.
 
 **Owner**: `agent` — runnable with no install and no credential; `Boss` — needs an install, a
 credential or a setting only the Boss can change. An agent may *run* a Boss-owned check that only
@@ -18,10 +19,10 @@ reads, and report it; it never performs the install or the setting.
 | R3 | Release smoke passes | `uv run python scripts/release_smoke.py` → `OVERALL: PASS` | agent | — |
 | R4 | The installed guild is the released guild | `uv tool list` version = `pyproject.toml` version at the latest tag; `drunken-doctor` `deployment.tool_env` → `OK` | Boss | — |
 | R5 | Doctor is clean on the real registry | `drunken-doctor` → `0 failed` | Boss | — |
-| R6 | The deny floor is registered for every project | `~/.claude/settings.json` has a `PreToolUse` entry running the installed `drunken-hook`, written by an installer and verified by `drunken-doctor` | Boss | — |
+| R6 | The deny floor is registered for every project | `grep -n drunken-hook ~/.claude/settings.json` → a match inside the `PreToolUse` block, written by an installer (not by hand) and reported `OK` by `drunken-doctor` | Boss | — |
 | R7 | The installed floor refuses secrets from a bare project | Pipe the payloads in [R7 payloads](#r7-payloads) to the installed `drunken-hook` from a directory with no `.claude/` → each row's expected answer | agent | DG-577 |
 | R8 | A fresh worktree is workable | `git worktree add` from `origin/develop`, `uv sync --extra dev`, `uv run pytest -q` → `0 failed` | agent | — |
-| R9 | Jira MCP answers without the agent holding a credential | a `jira_search_issues` call succeeds while the credential reaches the server through `op run` or its container, not a file | Boss | DG-564, DG-572 |
+| R9 | Jira MCP answers without the agent holding a credential | `claude mcp get drunken-jira-mcp` → the launch command is `op run … -- …` or an HTTP URL to its container; **and** R16 passes; **and** a `jira_search_issues` call succeeds | Boss | DG-564, DG-572 |
 | R10 | Ticket tools leave the board truthful | `jira_start_task` → ticket In Progress **and** on the active board; `jira_submit_for_review` → In Review | agent | DG-576 |
 | R11 | Routing never orders action on a question | `printf '{"prompt":"<question>"}' \| drunken-install route` for an English and a Thai question → no `build`/`worker` suggestion, no `Do this first` | agent | DG-566 |
 | R12 | Local CI reports on the PR | `ci status` → up; the PR shows a commit status for its head SHA | Boss | DG-582 |
@@ -70,7 +71,7 @@ Run by an agent on Windows. Installed tool: `drunken-guild v2.1.2`.
 | R6 | **fail** | user `PreToolUse` runs only a python-stdin blocker; `drunken-install hook --apply` writes SessionStart and UserPromptSubmit only. `drunken-hook` runs only where a project tracks `.claude/settings.json`, which REQ-019 forbids |
 | R7 | **fail** (installed) | installed hook: `.env`, `op read`, `op run -- op read` → silence; `--no-verify` → deny. The same payloads against `develop` (`uv run drunken-hook`) → 6/6 as expected |
 | R8 | **fail** | `uv run pytest -q` in a fresh worktree → `4507 passed, 8 failed`; the 8 hung-git tests (`test_exclude`, `test_layer_copy`, `test_core_init`) fail with `failed to locate pyvenv.cfg` and pass in the main checkout |
-| R9 | partial | Jira MCP answered throughout this run; the credential source is a file (see R16) |
+| R9 | **fail** | R16 fails, so the credential still sits in a file; the MCP answered throughout this run. `claude mcp get` not run |
 | R10 | **fail** | `jira_start_task` does not move a ticket onto the board; it was moved with `jira_move_to_board` first (DG-576 open). Not re-observed in isolation |
 | R11 | **fail** | English question → silence (pass); Thai question → `call the Skill tool for: build; the Agent tool … worker. Do this first` |
 | R12 | not_run | `ci` is not on PATH |
@@ -80,8 +81,8 @@ Run by an agent on Windows. Installed tool: `drunken-guild v2.1.2`.
 | R16 | **fail** | `~/.drunken/secrets.json` exists (existence checked only) |
 | R17 | **fail** | `.ai/DECISIONS.md` absent |
 | R18 | **fail** | `origin/main...origin/develop` → `1 4` |
-| R19 | partial | `check_skill_size` 53 files, none over baseline; `check_doc_drift` 98 documents, exit 0; contradiction test not built (DG-571) |
+| R19 | **fail** | contradiction test not built (DG-571); the other parts pass: `check_skill_size` 53 files, none over baseline; `check_doc_drift` 98 documents, exit 0 |
 
-Summary: 2 pass, 2 partial, 14 fail, 1 not_run. The secret floor merged in DG-577 works on
+Summary: 2 pass, 16 fail, 1 not_run. The secret floor merged in DG-577 works on
 `develop` but protects no project yet: R4 (reinstall) and R6 (register the PreToolUse hook) both
 have to pass first.
