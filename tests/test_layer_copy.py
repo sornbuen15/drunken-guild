@@ -2164,6 +2164,12 @@ def _write_sleepy_git(bin_dir: Path, sleep_seconds: float) -> None:
     if sys.platform == "win32":
         git_path = bin_dir / "git.exe"
         shutil.copy2(sys.executable, git_path)
+        # DG-586: a venv's python.exe can be a trampoline that reads the
+        # pyvenv.cfg beside it; copied out alone it exits 106 ("failed to
+        # locate pyvenv.cfg") before sitecustomize ever runs. Carry it along.
+        venv_cfg = Path(sys.prefix) / "pyvenv.cfg"
+        if venv_cfg.is_file():
+            shutil.copy2(venv_cfg, Path(bin_dir) / "pyvenv.cfg")
         (bin_dir / "sitecustomize.py").write_text(
             f"import time, os\ntime.sleep({sleep_seconds})\nos._exit(0)\n",
             encoding="utf-8",

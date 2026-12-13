@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -632,6 +633,12 @@ def _write_sleepy_git(bin_dir: Path, sleep_seconds: float) -> None:
     if sys.platform == "win32":
         git_path = bin_dir / "git.exe"
         shutil.copy2(sys.executable, git_path)
+        # DG-586: a venv's python.exe can be a trampoline that reads the
+        # pyvenv.cfg beside it; copied out alone it exits 106 ("failed to
+        # locate pyvenv.cfg") before sitecustomize ever runs. Carry it along.
+        venv_cfg = Path(sys.prefix) / "pyvenv.cfg"
+        if venv_cfg.is_file():
+            shutil.copy2(venv_cfg, Path(bin_dir) / "pyvenv.cfg")
         (bin_dir / "sitecustomize.py").write_text(
             f"import time, os\ntime.sleep({sleep_seconds})\nos._exit(0)\n",
             encoding="utf-8",
@@ -659,6 +666,41 @@ def _prepend_to_path(monkeypatch: pytest.MonkeyPatch, bin_dir: Path) -> None:
     if sys.platform == "win32":
         monkeypatch.setenv(
             "PYTHONPATH", f"{bin_dir}{os.pathsep}{os.environ.get('PYTHONPATH', '')}"
+        )
+
+
+class TestSleepyGitStandInActuallySleeps:
+    """DG-586: the stand-in every hung-git test rests on must really sleep.
+
+    In a fresh worktree whose venv was built by an older ``uv``,
+    ``sys.executable`` is a trampoline that looks for ``pyvenv.cfg`` beside
+    itself; copied out alone as ``git.exe`` it exited 106 in ~30 ms with
+    ``failed to locate pyvenv.cfg``. Eight timeout tests then failed on the
+    wrong error, and one passed for the wrong reason -- a fast failure reads
+    as "could not ask" just like a timeout does. This pins the premise they
+    all share: spawned by bare name, the stand-in runs its sleep and exits 0.
+    """
+
+    def test_the_stand_in_sleeps_and_exits_zero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bin_dir = tmp_path / "fakebin"
+        _write_sleepy_git(bin_dir, sleep_seconds=1)
+        _prepend_to_path(monkeypatch, bin_dir)
+
+        started = time.monotonic()
+        proc = subprocess.run(  # noqa: S603, S607 - the stand-in, found on PATH
+            ["git", "status"], capture_output=True, text=True, timeout=30
+        )
+        elapsed = time.monotonic() - started
+
+        assert proc.returncode == 0, (
+            f"the stand-in must run, not fail to start: rc={proc.returncode} "
+            f"stderr={proc.stderr.strip()!r}"
+        )
+        assert elapsed >= 0.8, (
+            f"the stand-in returned after {elapsed:.2f}s -- it never slept, so a "
+            "timeout test built on it would pass or fail for the wrong reason"
         )
 
 
