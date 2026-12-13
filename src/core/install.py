@@ -841,8 +841,9 @@ def build_parser() -> argparse.ArgumentParser:
     hook = sub.add_parser(
         "hook",
         help=(
-            "manage the SessionStart hook ('drunken-install context') and the "
-            "UserPromptSubmit hook ('drunken-install route'), merged together"
+            "manage the SessionStart hook ('drunken-install context'), the "
+            "UserPromptSubmit hook ('drunken-install route') and the PreToolUse "
+            "deny floor ('drunken-hook'), merged together"
         ),
     )
     hook.add_argument(
@@ -1791,6 +1792,43 @@ def resolve_route_hook_command() -> tuple[str, bool]:
     return _resolve_drunken_install_command("route", GUILD_ROUTE_FALLBACK)
 
 
+#: DG-584: the bare fallback for the user-level ``PreToolUse`` deny floor, and the two
+#: basenames its program may legitimately have, compared casefolded.
+GUILD_FLOOR_FALLBACK: Final = "drunken-hook"
+_FLOOR_PROGRAM_BASENAMES: Final = frozenset({"drunken-hook", "drunken-hook.exe"})
+
+#: Seconds the harness gives the floor per call -- the same as the project-level entry this
+#: repository's own ``.claude/settings.json`` has always carried.
+_FLOOR_HOOK_TIMEOUT: Final = 30
+
+
+def resolve_floor_hook_command() -> tuple[str, bool]:
+    """The command the user-level ``PreToolUse`` deny floor should run, and whether it resolved.
+
+    DG-584: before this, nothing registered ``drunken-hook`` outside a project that tracked
+    ``.claude/settings.json`` -- which REQ-019 forbids -- so the floor protected no guild
+    project. Same rule as :func:`resolve_hook_command`: whoever runs the setup is who the hook
+    runs later, so the ``drunken-hook`` beside the running ``drunken-install`` comes first,
+    then the one beside this interpreter, then ``drunken-hook`` on PATH. One token, quoted:
+    the floor takes its event on stdin and no subcommand.
+    """
+    # os.path, not pathlib.Path -- see _running_drunken_install's docstring for why.
+    name = "drunken-hook.exe" if os.name == "nt" else "drunken-hook"
+    directories = []
+    running = _running_drunken_install()
+    if running:
+        directories.append(os.path.dirname(running))
+    directories.append(os.path.dirname(sys.executable))
+    for directory in directories:
+        candidate = os.path.abspath(os.path.join(directory, name))
+        if os.path.isfile(candidate):
+            return _quote_path_for_command(candidate), True
+    found = shutil.which("drunken-hook")
+    if found:
+        return _quote_path_for_command(found), True
+    return GUILD_FLOOR_FALLBACK, False
+
+
 def _load_settings(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -1903,6 +1941,50 @@ def _guild_route_command_in(settings: dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _is_guild_floor_command(command: Any) -> bool:
+    """Is *command* exactly one token naming ``drunken-hook`` -- nothing else? (DG-584)
+
+    A project's own ``uv run ... drunken-hook`` entry is deliberately *not* ours: it lives in
+    that project's settings, and ``--remove`` must never take it. Identification only; see
+    :func:`is_trusted_floor_hook_command` for execution-time trust.
+    """
+    if not isinstance(command, str):
+        return False
+    try:
+        argv = _split_hook_command(command)
+    except ValueError:
+        return False
+    if len(argv) != 1:
+        return False
+    return Path(argv[0]).name.casefold() in _FLOOR_PROGRAM_BASENAMES
+
+
+def _is_guild_floor_entry(hook_entry: Any) -> bool:
+    if not isinstance(hook_entry, dict):
+        return False
+    return any(
+        isinstance(h, dict) and _is_guild_floor_command(h.get("command"))
+        for h in hook_entry.get("hooks") or []
+    )
+
+
+def _guild_floor_command_in(settings: dict[str, Any]) -> Optional[str]:
+    """The command of the guild's own PreToolUse floor entry, if one is there."""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return None
+    pre_tool_use = hooks.get("PreToolUse")
+    if not isinstance(pre_tool_use, list):
+        return None
+    for entry in pre_tool_use:
+        if not isinstance(entry, dict):
+            continue
+        for h in entry.get("hooks") or []:
+            if isinstance(h, dict) and _is_guild_floor_command(h.get("command")):
+                return str(h.get("command"))
+    return None
+
+
 def _unresolved_warning() -> str:
     return (
         "could not resolve an absolute path to drunken-install; using the bare "
@@ -1986,6 +2068,54 @@ def plan_route_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
         find_command=_guild_route_command_in,
         resolver=resolve_route_hook_command,
     )
+
+
+def plan_floor_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
+    """What applying (or removing) the guild's PreToolUse deny floor would do. Read-only
+    (DG-584)."""
+    return _plan_hook_generic(
+        settings_path,
+        remove=remove,
+        find_command=_guild_floor_command_in,
+        resolver=resolve_floor_hook_command,
+    )
+
+
+def _merge_add_floor(settings: dict[str, Any], command: str) -> dict[str, Any]:
+    """Append the floor entry to ``PreToolUse``, after every entry already there (DG-584).
+    Matcher ``*``: a floor that sees only some tools is not a floor."""
+    new_settings = dict(settings)
+    hooks = dict(settings.get("hooks") or {})
+    pre_tool_use = list(hooks.get("PreToolUse") or [])
+    pre_tool_use.append(
+        {
+            "matcher": "*",
+            "hooks": [
+                {"type": "command", "command": command, "timeout": _FLOOR_HOOK_TIMEOUT}
+            ],
+        }
+    )
+    hooks["PreToolUse"] = pre_tool_use
+    new_settings["hooks"] = hooks
+    return new_settings
+
+
+def _merge_remove_floor(settings: dict[str, Any]) -> dict[str, Any]:
+    """The floor twin of :func:`_merge_remove`: every other PreToolUse entry stays."""
+    new_settings = dict(settings)
+    hooks = dict(settings.get("hooks") or {})
+    pre_tool_use = [
+        e for e in (hooks.get("PreToolUse") or []) if not _is_guild_floor_entry(e)
+    ]
+    if pre_tool_use:
+        hooks["PreToolUse"] = pre_tool_use
+    else:
+        hooks.pop("PreToolUse", None)
+    if hooks:
+        new_settings["hooks"] = hooks
+    else:
+        new_settings.pop("hooks", None)
+    return new_settings
 
 
 def _merge_add(settings: dict[str, Any], command: str) -> dict[str, Any]:
@@ -2183,6 +2313,21 @@ def apply_route_hook(
     )
 
 
+def apply_floor_hook(
+    settings_path: Path, *, apply: bool = False, remove: bool = False
+) -> HookPlan:
+    """Plan (``apply=False``) or perform adding/removing the guild's PreToolUse deny floor
+    (DG-584) -- same plan-first, backup, idempotent, concurrent-edit-aborting merge."""
+    return _apply_hook_generic(
+        settings_path,
+        apply=apply,
+        remove=remove,
+        plan_fn=plan_floor_hook,
+        merge_add=_merge_add_floor,
+        merge_remove=_merge_remove_floor,
+    )
+
+
 def _split_hook_command(command: str) -> list[str]:
     """``[program, *args]`` for a command this tool itself generated.
 
@@ -2263,6 +2408,85 @@ def is_trusted_route_hook_command(command: str) -> bool:
     if found and _real_path(found) == candidate:
         return True
     return False
+
+
+def is_trusted_floor_hook_command(command: str) -> bool:
+    """The floor twin of :func:`is_trusted_hook_command` (DG-584): the recorded program must
+    resolve to this installation's own ``drunken-hook`` before the doctor runs it."""
+    argv = _split_hook_command(command)
+    if not argv:
+        return False
+    candidate = _real_path(argv[0])
+
+    current_command, resolved = resolve_floor_hook_command()
+    if resolved:
+        current_argv = _split_hook_command(current_command)
+        if current_argv and _real_path(current_argv[0]) == candidate:
+            return True
+
+    found = shutil.which("drunken-hook")
+    if found and _real_path(found) == candidate:
+        return True
+    return False
+
+
+def verify_floor_hook_command(
+    command: str, *, timeout: float = 10.0
+) -> tuple[bool, str]:
+    """Run *command* with a probe a working floor must refuse, and check that it does (DG-584).
+
+    The probe is a ``Read`` of ``.env`` in the temp directory -- denied by the secret floor
+    built into ``drunken-hook`` since DG-577, in every project, with no settings file. Present
+    is not the same as protecting: an installed floor older than that answers silence, and
+    this is the check that tells the two apart. Nothing is read; the hook only judges the call.
+    """
+    if not command:
+        return False, "no command is configured"
+    argv = _split_hook_command(command)
+    if not argv or not argv[0]:
+        return False, "the configured command has no program to run"
+    probe_dir = tempfile.gettempdir()
+    probe = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": os.path.join(probe_dir, ".env")},
+            "cwd": probe_dir,
+        }
+    )
+    try:
+        proc = subprocess.run(  # nosec B603 - no shell, argv built above, fixed probe
+            argv,
+            input=probe,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            shell=False,
+            check=False,
+        )
+    except FileNotFoundError:
+        return (
+            False,
+            f"{argv[0]!r} was not found (not on PATH, or moved since it was recorded)",
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"did not finish within {timeout}s"
+    except OSError as exc:
+        return False, f"could not be run: {exc}"
+    if proc.returncode != 0:
+        return False, f"exited with code {proc.returncode}"
+    try:
+        decision = json.loads(proc.stdout)["hookSpecificOutput"].get(
+            "permissionDecision"
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        decision = None
+    if decision != "deny":
+        return False, (
+            "ran, but did not deny a Read of .env (an installed floor older than the "
+            "built-in secret floor, perhaps)"
+        )
+    return True, ""
 
 
 def verify_hook_command(command: str, *, timeout: float = 5.0) -> tuple[bool, str]:
@@ -2447,7 +2671,17 @@ def _run_hook(args: argparse.Namespace) -> int:
         fallback=GUILD_ROUTE_FALLBACK,
         print_settings_line=False,
     )
-    return 1 if "refused" in (session_plan.action, route_plan.action) else 0
+    # DG-584: the deny floor, user-level, so it holds in every project.
+    floor_plan = apply_floor_hook(settings_path, apply=args.apply, remove=args.remove)
+    _print_hook_plan(
+        floor_plan,
+        apply=args.apply,
+        event="PreToolUse",
+        fallback=GUILD_FLOOR_FALLBACK,
+        print_settings_line=False,
+    )
+    actions = (session_plan.action, route_plan.action, floor_plan.action)
+    return 1 if "refused" in actions else 0
 
 
 def _prompt_from_stdin() -> str:

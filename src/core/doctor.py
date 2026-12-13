@@ -1430,6 +1430,59 @@ def _check_prompt_hook(report: Report, settings_path: Optional[Path] = None) -> 
     )
 
 
+def _check_floor_hook(report: Report, settings_path: Optional[Path] = None) -> None:
+    """Whether the deny floor guards every project from the user-level settings -- DG-584.
+
+    Before DG-584 nothing registered ``drunken-hook`` outside a project that tracked
+    ``.claude/settings.json``, which REQ-019 forbids, so the floor protected no guild project
+    and no check said so. A ``fail``, not a ``warn`` like the routing hooks: a missing route
+    costs a nudge; a missing floor lets an agent read ``.env``.
+
+    Same two layers as :func:`_check_prompt_hook` -- identify the shape, then trust only this
+    installation's own ``drunken-hook`` before running anything -- and the run is a probe a
+    working floor must deny (:func:`core.install.verify_floor_hook_command`), so a recorded
+    floor too old to carry the secret floor reads as not OK rather than present.
+    """
+    path = (
+        settings_path if settings_path is not None else install.default_settings_path()
+    )
+    plan = install.plan_floor_hook(path, remove=False)
+    if plan.action == "refused":
+        report.add("safety.floor_hook", "skip", f"{path}: {plan.reason}")
+        return
+    if plan.action != "already-present":
+        report.add(
+            "safety.floor_hook",
+            "fail",
+            f"No PreToolUse deny floor (drunken-hook) in {path}; no project is protected.",
+            remediation="drunken-install hook --apply",
+        )
+        return
+    if not install.is_trusted_floor_hook_command(plan.command):
+        report.add(
+            "safety.floor_hook",
+            "fail",
+            f"The PreToolUse floor entry in {path} points at {plan.command!r}, which is "
+            "not this installation's drunken-hook; not executed.",
+            remediation="drunken-install hook --apply",
+        )
+        return
+    ok, reason = install.verify_floor_hook_command(plan.command)
+    if ok:
+        report.add(
+            "safety.floor_hook",
+            "ok",
+            f"PreToolUse deny floor present in {path} and denies a Read of .env.",
+        )
+        return
+    report.add(
+        "safety.floor_hook",
+        "fail",
+        f"PreToolUse deny floor in {path} does not protect: {reason}.",
+        remediation="Reinstall the guild, then drunken-install hook --apply",
+    )
+
+
 #: How many orphans to name before summarising, matching :data:`_STALE_NAMES_SHOWN`.
 _ORPHAN_NAMES_SHOWN: Final = 5
 
@@ -3301,6 +3354,7 @@ def run_doctor(
     _check_routes(report)
     _check_session_hook(report)
     _check_prompt_hook(report)
+    _check_floor_hook(report)
     _check_host_configs(report)
 
     if secrets.cached_refs():

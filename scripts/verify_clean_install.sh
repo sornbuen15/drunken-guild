@@ -188,6 +188,11 @@ case "$perms" in
   *)            bad "could not read permissions of $STATE (stat returned: $perms)" ;;
 esac
 
+# DG-584: doctor's other advice — `drunken-install hook --apply`, the step GETTING_STARTED.md
+# lists — registers the PreToolUse deny floor; without it safety.floor_hook fails, as it should.
+out="$(clean_run "$BIN/drunken-install" hook --apply)"
+check_contains "hook --apply registers the deny floor" "PreToolUse hook" "$out"
+
 out="$(clean_run "$BIN/drunken-doctor" --offline)"
 status=$?
 [ "$status" -eq 0 ] && ok "doctor is clean after following its own advice" \

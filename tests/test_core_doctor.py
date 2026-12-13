@@ -103,6 +103,13 @@ ENVIRONMENT_CHECKS = frozenset(
         # reproduction and core.doctor.test_core_doctor_git_hooks for the
         # check's own direct, hermetic coverage of the fail path.
         "guard.git_hooks",
+        # DG-584's safety.floor_hook reads the real user-level
+        # ~/.claude/settings.json and runs the drunken-hook recorded there --
+        # machine state, not anything a test here sets up. It fails on any
+        # machine (and every CI runner) where `drunken-install hook --apply`
+        # was never run. Its ok/fail paths are covered hermetically, against
+        # tmp settings files, in tests/test_install_floor_hook.py.
+        "safety.floor_hook",
     }
 )
 
