@@ -79,8 +79,8 @@ description: >
   </execution_rules>
 
   <provenance>
-    This protocol is the English rendering of a Thai-language skill — คิด (think),
-    วิเคราะห์ (analyze), แยกแยะ (differentiate) — which it supersedes and which is kept at
+    This protocol is the English rendering of a Thai-language skill (think,
+    analyze, differentiate) which it supersedes and which is kept at
     `_not_used/agent-layer-stubs/khit-wikhro-yaekyae/`. The content is the same discipline; only
     the language differs, because every skill and agent file in this repository is English-only.
 

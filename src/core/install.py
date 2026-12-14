@@ -1222,7 +1222,7 @@ def context_json(skills_target: Path, agents_target: Path) -> str:
 
 
 #: DG-515: a ``SessionStart`` hook speaks once, at the top of a session. A later prompt on an
-#: existing project — "add a test", "fix this bug", "ทำหน้า login ให้หน่อย" — gets no routing
+#: existing project — "add a test", "fix this bug", a Thai "make the login page" — gets no routing
 #: nudge at all: the FINDING measured 0 Skill calls in 24 runs under the guild block, the
 #: ``SessionStart`` hook, installed extras and a wider routing table alone. ``drunken-install
 #: route`` is the ``UserPromptSubmit`` hook that reads a prompt and says which skill or agent to
@@ -1363,10 +1363,10 @@ def _no_action_drops(data: Optional[dict[str, Any]]) -> set[str]:
 #: this length a Latin keyword is treated as a phrase and a plain substring check is kept.
 _WORD_BOUNDARY_MAX_LEN: Final = 3
 
-#: Thai combining tone marks (ไม้เอก ไม้โท ไม้ตรี ไม้จัตวา) — stripped from both the keyword
-#: table and the prompt before comparing, so a real user's "บั๊ก" and this table's "บัก" compare
-#: equal (DG-515 follow-up item 3) instead of silently missing each other.
-_THAI_TONE_MARKS: Final = str.maketrans("", "", "่้๊๋")
+#: Thai combining tone marks (U+0E48 to U+0E4B) — stripped from both the keyword table
+#: and the prompt before comparing, so a word typed with a tone mark and the same word stored
+#: without one compare equal (DG-515 follow-up item 3) instead of silently missing each other.
+_THAI_TONE_MARKS: Final = str.maketrans("", "", "\u0e48\u0e49\u0e4a\u0e4b")
 
 _WORD_BOUNDARY_CHARS = "a-z0-9"
 

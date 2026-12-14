@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Final, List, Optional
 
 from core.context import ProjectContext
-from core.errors import DrunkenError
+from core.errors import DrunkenError, ValidationError
 from core.http import open_url
 
 from . import assign, backlog
@@ -769,9 +769,25 @@ class JiraClient:
         )
         return res
 
+    async def _refuse_done_outside_review(self, issue_key: str) -> None:
+        """DG-588: Done is reached only from In Review, so every change is
+        reviewed before it counts as finished. A person can still move the
+        issue in Jira itself; that is the exit, not this tool."""
+        issue = await self.get_issue(issue_key)
+        status = ((issue.get("fields") or {}).get("status") or {}).get("name") or ""
+        if status.strip().lower() != "in review":
+            raise ValidationError(
+                f"{issue_key} is '{status or 'unknown'}', not 'In Review': an issue "
+                "reaches Done only after review.",
+                remediation="Submit it for review first, or ask the Boss to close it in Jira.",
+            )
+
     async def transition_issue(
         self, issue_key: str, target_status: str
     ) -> Dict[str, Any]:
+        target_status = target_status.strip()
+        if target_status.lower() == "done":
+            await self._refuse_done_outside_review(issue_key)
         transitions_res = await self.get_transitions(issue_key)
         transitions = transitions_res.get("transitions", [])
 

@@ -219,6 +219,24 @@ jobs:
         if: always()
         run: python scripts/check_doc_drift.py
 
+      # DG-588: a requirement id is allocated once. The PRD a change ends with
+      # keeps every id the PRD it started from had, struck through if dropped.
+      - name: Requirement ids
+        if: always()
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python scripts/check_requirement_ids.py --base "$BASE"
+
+      # DG-588: a pull request's branch and its own commit subjects follow
+      # git-workflow. Only on pull requests: a merge done on GitHub writes the
+      # subject itself, and a bot names its own branch.
+      - name: Branch and commit names
+        if: always() && github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.head_ref }}
+          RANGE: ${{ format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) }}
+        run: python scripts/check_git_names.py --branch "$BRANCH" --commits "$RANGE"
+
       # Size is a review signal, not a correctness gate. Improvements belong
       # in the backlog rather than blocking unrelated work.
       - name: Skill and agent size report

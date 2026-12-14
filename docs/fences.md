@@ -1,0 +1,73 @@
+# Fences
+
+A fence is a rule a machine checks: a hook, CI, a permission or a test (REQ-038). The prose that
+used to carry the rule keeps one line pointing at its check. Every fence has an exit: when the
+fenced action genuinely has to happen, the Boss runs it or lifts it. No fence widens what an agent
+may do; silence from a fence is not permission.
+
+## The fences
+
+| Fence | Rule it carries | Checked by | Exit |
+|---|---|---|---|
+| Secret floor | secrets (`.env*`, `~/.drunken`, age keys, `op read`, `op item get`) are not read or written | `drunken-hook`, built in (DG-577) | the Boss handles the secret |
+| Settings deny | the project's own deny list: force push, hard reset, `git clean -fd`, `rm -rf`, release CI, secret tooling | `drunken-hook` reading `.claude/settings.json` | the Boss runs it |
+| Unreadable call | a call with no command or path is not waved through | `drunken-hook` (DG-321) | resend the call with its command or path |
+| Hook bypass | git hooks are not skipped or disabled | `drunken-hook` (DG-465) | the Boss runs it |
+| Guild files | installed guild skills and agents are not edited in place | `drunken-hook` (DG-578) | change the guild repository and reinstall |
+| Agent merge | agents do not merge a pull request or push to `main`, `master` or `develop` | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | the Boss merges or pushes |
+| Python on stdin | Python does not read its program from stdin (`python -`, a heredoc, a pipe) | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | write the code to a file; the Boss allows stdin |
+| Done needs review | a Jira issue reaches Done only from In Review | `jira_transition_issue` (DG-588) | the Boss moves the issue in Jira |
+| Requirement ids | a requirement id is never removed, renumbered or reused | CI, `scripts/check_requirement_ids.py` (DG-588) | the Boss merges over the failing check |
+| Git names | a branch is `<type>/<KEY->?<kebab>`; a commit subject is `<type>(<scope>): …` | CI on pull requests, `scripts/check_git_names.py` (DG-588) | rename the branch or reword the commit |
+| English only | Thai appears in this repository only as runtime match data and its tests | `tests/test_repo_fences.py` (DG-588) | add the file to the allow list with its reason, in review |
+| Handoff note | `SESSION_CHECKPOINT.md` stays out of git | `.gitignore`, `tests/test_repo_fences.py` (DG-588) | none needed: it is local state |
+| Secrets in commits | no credential enters a commit | CI secret scan (gitleaks), full history | the Boss rotates the secret |
+
+## False denials
+
+Measured on 2026-12-14 by replaying every session Claude Code recorded on the Boss's machine through
+today's floor and route hook: `python scripts/measure_fence_denials.py --samples <local dir>`.
+A denial is false when the call would not have done the harm the fence exists to prevent. That is a
+judgement made by reading each denial (or, for the route hook, a fixed random sample); the samples
+hold real commands and prompts, so they stay on the machine.
+
+Replayed: 45,916 tool calls and 1,450 typed prompts.
+
+| Fence | Denials | False | What the false ones were |
+|---|---|---|---|
+| Secret floor | 38 | 26 | 20 reads or edits of `.env.example`, `.env.template` and similar templates; 6 commits whose message mentioned a secret command |
+| Settings deny | 164 | 146 | 145 `rm -rf` of a scratch directory, build cache, virtualenv or throwaway clone the agent had made; 1 review note whose text mentioned a denied command. True by the rule (agents do not delete), harmless in effect |
+| Unreadable call | 16 | 0 | every one was a malformed call the harness could not parse either |
+| Hook bypass | 27 | 21 | 15 read-only looks at `.git/hooks` or `core.hooksPath`; 5 commit messages, PR bodies or files whose text mentioned a bypass; 1 `core.hooksPath` set to its default |
+| Guild files | 0 | 0 | — |
+| Agent merge | 9 | 5 | pushes to `main` in throwaway repositories with a local bare remote, made to reproduce a bug |
+| Python on stdin | 673 | 0 | every one starts Python reading stdin; most fed it a heredoc, which does not hang, but the rule names the shape, and the Boss's own user-level hook has denied the same shape since 2026-11-02 |
+
+| Route hook | Prompts | With a suggestion | Wrong in a sample of 60 |
+|---|---|---|---|
+| `drunken-install route` | 1,450 | 437 | 19 (32%) |
+
+A route suggestion is wrong when the prompt did not ask for the suggested work. The 19 were: a
+pushed branch or a pull request routed to `reviewer` instead of `git-workflow` (4); a discussion or
+question or plan routed to the wrong skill or role (9); a compaction summary or pasted text read as a
+prompt (4); a replan routed to `/prd` (1); a security reminder routed to a security review (1).
+
+## What the numbers say
+
+- **Hook bypass is the noisiest fence for its size:** 21 of 27 denials were false, mostly read-only
+  looks at the hooks. The floor denies `git config --get core.hooksPath` and `cat .git/hooks/...` on
+  purpose (it prefers a prompt to a missed bypass). A read-only carve-out is a follow-up, not part
+  of DG-588.
+- **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
+  convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
+- **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
+  stands (agents do not delete); the cost is a list handed to the Boss.
+- **About a third of the route hook's suggestions are wrong** (19 of 60 sampled). Compaction
+  summaries and pasted text should never be routed.
+- **The new fences were measured before they shipped:** the first stdin fence read heredoc text
+  as commands; it now strips heredoc and here-string bodies, and the
+  adversarial review's wrapper findings (`cmd /c`, `powershell -Command`, `eval`, `xargs`,
+  `uv run --with`, GraphQL merge) are fenced and tested.
+- **Known limits:** a command whose meaning lives in a variable or an alias (`git push origin $B`,
+  a `gh` alias) is not read; GitHub branch protection remains the real guard on merges. The Jira
+  fence recognises the status name `Done` only.
