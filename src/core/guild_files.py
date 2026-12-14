@@ -94,12 +94,86 @@ def is_guild_file(path_text: str, cwd: str = "") -> bool:
     skills_root, agents_root = default_roots()
     in_skills = _relative_parts(path, skills_root)
     in_agents = _relative_parts(path, agents_root)
-    if not in_skills and not in_agents:
-        return False
     skill_names, agent_names = guild_names()
-    return _is_guild_skill_part(in_skills, skill_names) or _is_guild_agent_part(
+    if _is_guild_skill_part(in_skills, skill_names) or _is_guild_agent_part(
         in_agents, agent_names
+    ):
+        return True
+    return _is_guild_by_identity(
+        path, skills_root, agents_root, skill_names, agent_names
     )
+
+
+_Identity = tuple[int, int]
+
+
+def _identity(path: Path) -> Optional[_Identity]:
+    """(volume, file id) of what *path* opens, or ``None`` when it cannot be stat'ed."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _guild_identities(
+    skills_root: Path,
+    agents_root: Path,
+    skill_names: frozenset[str],
+    agent_names: frozenset[str],
+) -> tuple[set[_Identity], set[_Identity]]:
+    """(identities of every guild file, identities of every guild skill folder and subfolder)."""
+    files: set[_Identity] = set()
+    folders: set[_Identity] = set()
+    for name in skill_names:
+        folder = skills_root / name
+        if not folder.is_dir():
+            continue
+        for entry in [folder, *folder.rglob("*")]:
+            ident = _identity(entry)
+            if ident is not None:
+                (folders if entry.is_dir() else files).add(ident)
+    singles = [
+        skills_root / MANIFEST_NAME,
+        skills_root / INDEX_NAME,
+        agents_root / INDEX_NAME,
+    ]
+    singles += [agents_root / f"{name}.md" for name in agent_names]
+    files.update(i for i in map(_identity, singles) if i is not None)
+    return files, folders
+
+
+def _is_guild_by_identity(
+    path: Path,
+    skills_root: Path,
+    agents_root: Path,
+    skill_names: frozenset[str],
+    agent_names: frozenset[str],
+) -> bool:
+    """The same question asked of the file system, not the spelling: does *path* open a guild
+    file, or would writing it create one? Review of c13c341: a GLOBALROOT path, a volume-GUID
+    path and the localhost administrative share all opened an installed guild file while spelling
+    it in a way no string comparison recognised."""
+    existing = path
+    below: list[str] = []
+    while _identity(existing) is None:
+        if existing.parent == existing:
+            return False
+        below.insert(0, os.path.normcase(existing.name))
+        existing = existing.parent
+    files, folders = _guild_identities(
+        skills_root, agents_root, skill_names, agent_names
+    )
+    ident = _identity(existing)
+    if not below:
+        return ident in files or ident in folders
+    if ident in folders:
+        return True
+    if ident == _identity(skills_root):
+        return _is_guild_skill_part(tuple(below), skill_names)
+    if ident == _identity(agents_root):
+        return _is_guild_agent_part(tuple(below), agent_names)
+    return False
 
 
 def _named(names: frozenset[str]) -> set[str]:

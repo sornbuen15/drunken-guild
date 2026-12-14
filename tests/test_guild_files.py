@@ -197,3 +197,40 @@ def test_a_device_path_install_root_still_matches(claude, monkeypatch) -> None:
         guild_files, "default_roots", lambda: (Path("\\\\?\\" + str(skills)), agents)
     )
     assert _edit(skills / "build" / "SKILL.md").permission == "deny"
+
+
+def _aliases(target: Path) -> list[str]:
+    """Spellings that open *target* without a plain drive-letter path (review of c13c341)."""
+    import ctypes
+
+    text = str(target)
+    drive, rest = text[:2], text[2:]
+    aliases = ["\\\\?\\GLOBALROOT\\??\\" + text]
+    buffer = ctypes.create_unicode_buffer(64)
+    if ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(
+        drive + "\\", buffer, 64
+    ):
+        aliases.append(buffer.value.rstrip("\\") + rest)
+    admin = f"\\\\localhost\\{drive[0]}$" + rest
+    if os.path.exists(admin):
+        aliases.append(admin)
+    return aliases
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases")
+def test_any_spelling_that_opens_a_guild_file_is_denied(claude) -> None:
+    skills, _ = claude
+    for target in (skills / "build" / "SKILL.md", skills / guild_files.MANIFEST_NAME):
+        aliases = _aliases(target)
+        assert len(aliases) >= 2
+        for alias in aliases:
+            assert os.path.exists(alias), alias
+            assert _edit(alias, "Write").permission == "deny", alias
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases")
+def test_a_new_file_in_a_guild_folder_through_an_alias_is_denied(claude) -> None:
+    skills, _ = claude
+    for alias in _aliases(skills / "build" / "SKILL.md"):
+        new_file = alias[: -len("SKILL.md")] + "extra-rule.md"
+        assert _edit(new_file, "Write").permission == "deny", new_file
