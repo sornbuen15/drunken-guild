@@ -648,8 +648,8 @@ cp templates/.cursorrules                          ~/Projects/my-project/   # Cu
 cp templates/CONVENTIONS.md templates/.aider.conf.yml ~/Projects/my-project/   # Aider
 ```
 
-`AGENTS.md` is the one that carries the **rules**: which Jira project this is, that Jira is the only
-coordination surface, the `TODO → IN PROGRESS → IN REVIEW → DONE` ladder that must never skip
+`AGENTS.md` is the one that carries the **rules**: which Jira project this is (when the project
+tracks work in Jira, Jira is its one coordination surface), the `TODO → IN PROGRESS → IN REVIEW → DONE` ladder that must never skip
 review, the MCP tools available, and your build and test commands.
 
 Fill in its `## Commands` section and anything else it leaves open for this project. Skills and

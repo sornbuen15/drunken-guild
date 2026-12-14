@@ -13,9 +13,9 @@ description: >
 **Version:** 2.0.0
 **Applies to:** every agent working this project, whatever its name.
 
-Jira is the only coordination surface. The **assignee** says whose the work is,
-the **status** says where it is, the **labels** say what requirement it serves
-and which agent is typing. Nothing else tracks any of it.
+Applies when a project selected Jira (tracking is optional). Then Jira is its one coordination
+surface: **assignee** is whose the work is, **status** where it is, **labels** what requirement it
+serves and which agent is typing. Nothing else tracks any of it.
 
 ---
 
