@@ -38,6 +38,15 @@ PINNED = [
             r"Never write implementation before a failing test",
         ],
     ),
+    (
+        "security-review-is-advice",
+        "secure-by-design: an assessment is advice, not an approval gate, unless the project's "
+        "instructions make a check mandatory.",
+        [
+            r"security review is not optional",
+            r"Never approve an auth or data-handling change without",
+        ],
+    ),
 ]
 
 
@@ -74,3 +83,23 @@ def test_the_check_would_catch_a_reintroduced_contradiction(tmp_path) -> None:
             test_no_document_contradicts_a_pinned_rule(*PINNED[0])
     finally:
         SOURCES = saved
+
+
+#: Agents whose prompt calls a tool must be allowed to call it (principal-engineer named seven
+#: jira_* tools with none in its `tools:` list).
+AGENTS = sorted(
+    [
+        *(ROOT / "agents").glob("*.md"),
+        *(ROOT / "plugins" / "drunken-extras" / "agents").glob("*.md"),
+    ]
+)
+JIRA_CALL = re.compile(r"\b(jira_[a-z_]+)\(")
+
+
+@pytest.mark.parametrize("agent", AGENTS, ids=lambda p: p.stem)
+def test_an_agent_may_call_every_jira_tool_it_calls(agent) -> None:
+    text = agent.read_text(encoding="utf-8")
+    tools_line = re.search(r"^tools:(.*)$", text, re.M)
+    allowed = tools_line.group(1) if tools_line else ""
+    missing = sorted({n for n in JIRA_CALL.findall(text) if n not in allowed})
+    assert not missing, f"{agent.name} calls {missing} without them in tools:"
