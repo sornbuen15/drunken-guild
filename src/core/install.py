@@ -3028,6 +3028,8 @@ def _run_extras(
         skills_target, agents_target, apply=args.apply, only=only
     )
     install_extras.print_report(extras_result)
+    if args.apply:
+        _record_guild_manifest(skills_target, agents_target)
     return (
         1
         if any(
@@ -3061,7 +3063,17 @@ def _run_update(
         agents = install_agents(agents_target, skills_target, apply=not args.dry_run)
         _print_agents(agents)
         refused = refused or any(a.status == "refused" for a in agents.agents)
+    if not args.dry_run:
+        _record_guild_manifest(skills_target, agents_target)
     return 1 if refused else 0
+
+
+def _record_guild_manifest(skills_target: Path, agents_target: Path) -> None:
+    """DG-578: checksum every installed guild file, for drunken-doctor to compare against."""
+    from . import guild_files
+
+    manifest = guild_files.record_manifest(skills_target, agents_target)
+    print(f"manifest : {manifest}")
 
 
 def _run(args: argparse.Namespace) -> int:

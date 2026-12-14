@@ -93,6 +93,12 @@ UNREADABLE = (
     "dangerous answer it could give."
 )
 
+GUILD_FILE = (
+    "Blocked by drunken-hook: this file is an installed guild skill or agent under "
+    "~/.claude/ (DG-578). Guild rules change in the drunken-guild repository and "
+    "reach this machine by reinstalling, never by editing the installed copy."
+)
+
 HOOK_FLOOR_BYPASS = (
     "Blocked by the hook floor itself, not by a settings.json rule: this call "
     "would skip or disable the git hooks (--no-verify, SKIP=, core.hooksPath, "
@@ -1202,6 +1208,19 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
     return False
 
 
+def _edits_guild_file(tool_name: str, tool_input: dict[str, Any], cwd: str) -> bool:
+    """DG-578: a Write/Edit/MultiEdit/NotebookEdit call on an installed guild file."""
+    if pr.canonical_tool(tool_name) != pr.EDIT_TOOL_CANONICAL:
+        return False
+    from . import guild_files
+
+    return any(
+        guild_files.is_guild_file(tool_input[key], cwd)
+        for key in pr.PATH_KEYS
+        if isinstance(tool_input.get(key), str) and tool_input[key]
+    )
+
+
 @dataclass(frozen=True)
 class Decision:
     """``None`` means "no opinion" — the harness carries on as usual."""
@@ -1270,7 +1289,12 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     if _bypasses_hook_floor(tool_name, tool_input, cwd):
         return Decision("deny", HOOK_FLOOR_BYPASS)
 
-    # 4. Everything else is the harness's own business. Silence, not `allow`:
+    # 4. DG-578: installed guild skills and agents are read-only to agents; the
+    # rules they carry change in the guild repository and arrive by reinstall.
+    if _edits_guild_file(tool_name, tool_input, cwd):
+        return Decision("deny", GUILD_FILE)
+
+    # 5. Everything else is the harness's own business. Silence, not `allow`:
     # the hook has a floor to enforce and no authority to widen anything.
     return Decision(None)
 
