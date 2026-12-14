@@ -60,8 +60,8 @@ description: >
        before the change where practical; otherwise report that they were not observed failing.
        Anything that cannot be automated becomes a checklist with evidence.
     5. **Implement minimally.** Only what the acceptance requires. No speculative abstraction.
-    6. **Verify.** Run the full suite, the linter and the type checker. Quote the result — a
-       claim without the output is not a result.
+    6. **Verify.** Run the full suite, the linter and the type checker, and report each in the
+       shape the reviewer skill's `references/evidence.md` defines; the reviewer re-runs them.
     7. **Hand off.** Follow the repository's documented review process. Do not commit, push, open a
     review request or update a tracker unless the user or project workflow permits it.
   </execution_protocol>
