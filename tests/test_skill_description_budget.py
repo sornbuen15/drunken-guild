@@ -17,7 +17,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 PER_SKILL = 400
-CLAUDE_CODE_CAP = 1536
+#: The stated total across core and extras skills (.claude/rules/ai-layer.md). Lower it as
+#: descriptions shrink; raising it is a decision, not a fix.
+TOTAL_BUDGET = 11_500
 SKILLS = sorted(
     [
         *(ROOT / "skills").rglob("SKILL.md"),
@@ -62,7 +64,9 @@ def test_the_total_is_measured_and_within_budget(capsys) -> None:
         print(
             f"\n[skill descriptions] {len(SKILLS)} skills, {total} characters in total"
         )
-    assert total <= PER_SKILL * len(SKILLS)
+    assert total <= TOTAL_BUDGET, (
+        f"{total} characters > the stated total of {TOTAL_BUDGET}"
+    )
 
 
 def test_the_measure_reads_a_folded_description(tmp_path) -> None:

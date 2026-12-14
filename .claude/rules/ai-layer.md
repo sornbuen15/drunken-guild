@@ -41,7 +41,8 @@ activity trigger — "Use when …" — and keep it **at most 400 characters**. 
 one skill's `description` plus `when_to_use` at 1,536 characters in the listing (a per-skill cap,
 not a total: https://code.claude.com/docs/en/skills); 400 is this repository's tighter limit. The
 description costs on every turn, of every session, so `tests/test_skill_description_budget.py`
-measures every skill's length and the total across core and extras skills in CI.
+measures every skill's length in CI, and the total across core and extras skills against a stated
+**11,500 characters** (a ratchet: lower it as descriptions shrink).
 
 **A `SKILL.md` body stays at most 120 lines** (DG-516) — light, not long, so it is read rather than
 skimmed; detail beyond that moves to a `references/` file the body names and that loads only when
