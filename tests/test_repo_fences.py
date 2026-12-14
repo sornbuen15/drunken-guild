@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-THAI = re.compile("[฀-๿]")
+THAI = re.compile("[\u0e00-\u0e7f]")
 
 #: Where Thai is data, not prose. Each entry says why.
 THAI_ALLOWED = {
