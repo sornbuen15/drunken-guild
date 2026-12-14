@@ -105,9 +105,9 @@ description: >
       Description: imperative mood, lowercase, no trailing period, ≤72 characters
 
       Examples:
-        feat(kanban-io): add single kanban read/write interface skill
-        fix(agentic-kanban): enforce single assignee constraint
-        chore(scripts): add kanban_read and kanban_write shell scripts
+        feat(build): hand the pull request off through the local-ci report
+        fix(git-workflow): state one merge strategy per target
+        chore(scripts): check skill sizes against the baseline
 
       NEVER use: "WIP", "misc", "updates", "changes", or unprefixed free text.
     </rule>
@@ -177,10 +177,9 @@ description: >
 
       | into | strategy | why |
       |---|---|---|
-      | target | policy |
-      |---|---|
-      | protected branch | use the repository's documented review and merge policy |
-      | working branch | follow project guidance before rebasing or merging updates |
+      | the integration branch (e.g. `develop`) | the repository's documented review and merge policy | a human reviews and merges |
+      | `main`, from the integration branch (a release) | a merge commit, never a squash | a squash leaves the integration branch's commits off `main`, so the two diverge and the next release conflicts |
+      | a working branch | follow project guidance before rebasing or merging updates | collaborators keep the history they pulled |
 
       Do not rewrite published history unless the project explicitly allows it and collaborators
       have coordinated.
@@ -189,8 +188,11 @@ description: >
 
   <release_flow>
     <rule priority="HIGH" name="Release Policy Comes From The Project">
-      This skill does not define release targets, versioning or tag policy. Read the repository's
-      release documentation and require explicit authorization before publishing.
+      Release targets, versioning and tags come from the repository's release documentation;
+      publishing needs explicit authorization. Where a project releases its integration branch
+      (`develop`) into `main`: the version bump lands on `develop` through its own pull request
+      first, then `develop` → `main` is merged with a merge commit, so `main` gains no commit
+      `develop` lacks.
     </rule>
   </release_flow>
 
