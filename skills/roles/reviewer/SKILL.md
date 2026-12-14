@@ -45,7 +45,8 @@ description: >
     journeys? Are they independent of each other?
 
     **A proposed change.** Read the full affected implementation, not only a summary. Does it meet
-    the approved request and nothing else? Are checks evidenced with actual output?
+    the approved request and nothing else? Re-run its checks at the PR head and report them as
+    `references/evidence.md` says; a review that does not pass its check is not a verdict.
   </what_you_review>
 
   <tracker_comments>

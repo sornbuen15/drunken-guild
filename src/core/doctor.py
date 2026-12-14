@@ -3425,6 +3425,23 @@ def emit_requirements(out: Optional[str] = None) -> int:
     return 0
 
 
+def _review_main(review: Path, head: str) -> int:
+    """``--review``: print each evidence problem; 0 when there are none."""
+    from . import review_evidence
+
+    try:
+        text = review.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        print(f"FAIL  review.evidence  cannot read {review}: {exc}")
+        return 1
+    found = review_evidence.problems(text, head)
+    for problem in found:
+        print(f"FAIL  review.evidence  {problem}")
+    if not found:
+        print(f"OK    review.evidence  every check was re-run at the PR head {head}")
+    return 1 if found else 0
+
+
 def main() -> int:
     """Entry point for ``drunken-doctor``."""
     import argparse  # noqa: PLC0415 - CLI only
@@ -3455,7 +3472,25 @@ def main() -> int:
             "that honours it. Prints; never installs."
         ),
     )
+    parser.add_argument(
+        "--review",
+        metavar="FILE",
+        help=(
+            "Check a review's review-evidence block against --head and exit 1 on any "
+            "problem (DG-567). Runs no other check."
+        ),
+    )
+    parser.add_argument(
+        "--head",
+        metavar="SHA",
+        help="The PR head SHA, for --review: gh pr view <n> --json headRefOid -q .headRefOid",
+    )
     args = parser.parse_args()
+
+    if args.review is not None:
+        if not args.head:
+            parser.error("--review needs --head SHA")
+        return _review_main(Path(args.review), args.head)
 
     if args.requirements is not None:
         return emit_requirements(args.requirements or None)
