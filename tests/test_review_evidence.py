@@ -156,3 +156,9 @@ def test_worker_and_reviewer_point_at_it_without_restating_it(skill) -> None:
     assert "references/evidence.md" in text
     assert "```review-evidence" not in text
     assert "drunken-doctor --review" not in text
+
+
+def test_a_block_hidden_in_an_html_comment_does_not_count() -> None:
+    hidden = "## Verdict\nPASS\n<!--\n" + _review() + "-->\n"
+    found = review_evidence.problems(hidden, HEAD)
+    assert any("found 0" in p for p in found)

@@ -18,6 +18,8 @@ from typing import Any, Final
 
 _BLOCK: Final = re.compile(r"^```review-evidence[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
 _FULL_SHA: Final = re.compile(r"[0-9a-f]{40}")
+#: A block inside an HTML comment does not render, so a reader would see no evidence at all.
+_HTML_COMMENT: Final = re.compile(r"<!--.*?-->", re.S)
 
 
 def _is_sha(value: object) -> bool:
@@ -52,7 +54,7 @@ def problems(review_text: str, pr_head: str) -> list[str]:
         return [
             f"the PR head to compare against must be a full lowercase SHA, got {pr_head!r}"
         ]
-    blocks = _BLOCK.findall(review_text)
+    blocks = _BLOCK.findall(_HTML_COMMENT.sub("", review_text))
     if len(blocks) != 1:
         return [f"expected exactly one ```review-evidence block, found {len(blocks)}"]
     try:

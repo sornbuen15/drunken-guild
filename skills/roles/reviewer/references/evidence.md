@@ -17,7 +17,8 @@ reviewer's verdict both follow it; neither skill restates it.
 
 ## The block
 
-End the review with exactly one fenced block, JSON inside:
+End the review with exactly one fenced block, JSON inside, where a reader sees it (a block inside an
+HTML comment does not count):
 
 ```review-evidence
 {
