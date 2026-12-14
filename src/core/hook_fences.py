@@ -119,38 +119,194 @@ def _strip_prefixes(words: list[str]) -> list[str]:
     return words[i:]
 
 
-_HEREDOC: Final = re.compile(r"<<(-?)\s*\\?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-_HERE_STRING_OPEN: Final = re.compile(r"@['\"]\s*$")
-_SHELLS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+#: A heredoc operator at a known position: ``<<WORD``, ``<<-WORD``, ``<<'WORD'``,
+#: ``<<"WORD"`` or ``<<\\WORD``. Only matched where the shell would read an
+#: operator, never inside quotes or a comment (DG-598 adversarial review). A
+#: delimiter spelled in pieces (``<<"E"OF``) is captured short; its terminator
+#: is then never found, and the command keeps all its text.
+_HEREDOC_AT: Final = re.compile(r"<<(-?)[ \t]*\\?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+
+#: Shapes the scanner does not model. A command holding any of them keeps all
+#: its text: misreading one could hide a real command, and keeping text can
+#: only cost an extra denial (DG-598 adversarial review, rounds 2 and 3). Every
+#: place `<<` can mean something other than a heredoc is listed: arithmetic
+#: (`$((`, `$[`, `((`) and parameter expansion (`${`); and so are ANSI-C quotes
+#: (`$'`) and line continuations, which shift where a quote ends.
+_UNMODELLED: Final = re.compile(r"\$\(\(|\$\[|\(\(|\$\{|\$'|\\\r?\n")
+
+#: A program anywhere on a heredoc's opening line that would run its text as
+#: commands: piped into a shell, evaluated, or sourced. Then the text is kept.
+#: Read without regard to quotes on purpose: a false match keeps more text to
+#: scan, never less.
+_RUNS_TEXT: Final = re.compile(
+    r"(?:^|[\s|;&(])(?:sh|bash|zsh|dash|ksh|eval|source|pwsh|powershell|cmd)(?:\.exe)?\b",
+    re.IGNORECASE,
+)
 
 
 def _feeds_a_shell(line: str) -> bool:
-    words = _strip_prefixes(_words(line.split("<<", 1)[0]))
-    return bool(words) and _program(words[0]) in _SHELLS
+    return bool(_RUNS_TEXT.search(line))
 
 
-def _without_heredoc_bodies(command: str) -> str:
-    """*command* with the text of every heredoc and PowerShell here-string
-    removed: that text is data handed to a program, not a command, unless the
-    program is itself a shell, whose heredoc body is kept and read."""
+class _Scan:
+    """Where the shell is while reading a command: inside which quotes and
+    substitutions. Carried from line to line, because a quoted string can
+    span lines and a heredoc marker inside it is only text."""
+
+    def __init__(self) -> None:
+        self.stack: list[str] = []
+        self.heredocs: list[tuple[str, bool]] = []
+        self.here_string_end: str | None = None
+
+    def _top(self) -> str:
+        return self.stack[-1] if self.stack else ""
+
+    def _in_single(self, char: str) -> int:
+        if char == "'":
+            self.stack.pop()
+        return 1
+
+    def _in_double(self, line: str, j: int) -> int:
+        char = line[j]
+        if char == '"':
+            self.stack.pop()
+        elif line.startswith("$(", j):
+            self.stack.append("$(")
+            return 2
+        elif char == "`":
+            self.stack.append("`")
+        return 1
+
+    def _heredoc(self, line: str, j: int) -> int:
+        match = _HEREDOC_AT.match(line, j)
+        if match is None:
+            return 2
+        self.heredocs.append((match.group(3), match.group(1) == "-"))
+        return match.end() - j
+
+    def _in_code(self, line: str, j: int) -> int:
+        """One step where the shell reads code; 0 ends the line."""
+        char, top = line[j], self._top()
+        if char == "#" and (j == 0 or line[j - 1] in " \t;&|("):
+            return 0
+        if char in "'\"":
+            self.stack.append(char)
+        elif line.startswith("$(", j):
+            self.stack.append("$(")
+            return 2
+        elif char == "(" and top in ("$(", "("):
+            self.stack.append("(")
+        elif char == ")" and top in ("$(", "("):
+            self.stack.pop()
+        elif char == "`":
+            self.stack.pop() if top == "`" else self.stack.append("`")
+        elif line.startswith("<<", j) and not line.startswith("<<<", j):
+            return self._heredoc(line, j)
+        return 1
+
+    def line(self, line: str) -> tuple[list[tuple[str, bool]], str | None]:
+        """The heredocs *line* opens, as ``(delimiter, strip_tabs)``, and the
+        closing marker of a PowerShell here-string it opens, if any."""
+        self.heredocs, self.here_string_end = [], None
+        j = 0
+        while j < len(line):
+            top = self._top()
+            if top == "'":
+                step = self._in_single(line[j])
+            elif line[j] == "\\":
+                step = 2
+            elif top == '"':
+                step = self._in_double(line, j)
+            else:
+                step = self._in_code(line, j)
+                if step == 0:
+                    break
+            j += step
+        return self.heredocs, self.here_string_end
+
+
+def _heredoc_text_removed(command: str) -> str | None:
+    """*command* without its heredoc bodies, or ``None`` when one of them has
+    no terminator: then the scanner has misread something, and nothing is
+    removed."""
+    lines = command.split("\n")
     kept: list[str] = []
-    end: str | None = None
-    strip_tabs = False
-    for line in command.split("\n"):
-        if end is not None:
-            if (line.lstrip("\t") if strip_tabs else line).rstrip("\r") == end:
-                end = None
-            continue
+    scan = _Scan()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
         kept.append(line)
-        heredoc = _HEREDOC.search(line)
-        if heredoc and not _feeds_a_shell(line):
-            end, strip_tabs = heredoc.group(3), heredoc.group(1) == "-"
-        elif _HERE_STRING_OPEN.search(line):
-            # The opening quote goes with its body, or the rest of the
-            # command would read as one unterminated quoted string.
-            end, strip_tabs = line.rstrip()[-1] + "@", False
-            kept[-1] = line.rstrip()[:-2]
+        heredocs, _here_string_end = scan.line(line)
+        keep_body = bool(heredocs) and _feeds_a_shell(line)
+        for delimiter, strip_tabs in heredocs:
+            while True:
+                if i >= len(lines):
+                    return None
+                body = lines[i]
+                i += 1
+                if keep_body:
+                    kept.append(body)
+                closing = body.lstrip("\t") if strip_tabs else body
+                if closing.rstrip("\r") == delimiter:
+                    break
     return "\n".join(kept)
+
+
+_HERE_STRING_OPEN: Final = re.compile(r"@['\"]\s*$")
+
+
+def _here_string_text_removed(command: str) -> str:
+    """*command* without the bodies of its PowerShell here-strings: ``@'`` or
+    ``@"`` closing a line, up to ``'@`` or ``"@`` opening one. A here-string
+    with no closing line keeps all its text."""
+    lines = command.split("\n")
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        opening = _HERE_STRING_OPEN.search(line)
+        if opening is None:
+            kept.append(line)
+            continue
+        closing = line.rstrip()[-1] + "@"
+        end = next(
+            (
+                k
+                for k in range(i, len(lines))
+                if lines[k].rstrip("\r").startswith(closing)
+            ),
+            None,
+        )
+        if end is None:
+            return command
+        # The opening quote goes with its body, or the rest of the command
+        # would read as one unterminated quoted string.
+        kept.append(
+            line[: opening.start()] + "$here_string" + lines[end].rstrip("\r")[2:]
+        )
+        i = end + 1
+    return "\n".join(kept)
+
+
+def without_heredoc_bodies(command: str, *, powershell: bool = False) -> str:
+    """*command* with the text of its heredocs (bash) or here-strings
+    (PowerShell) removed: that text is data handed to a program, not a
+    command, unless the program is itself a shell, whose heredoc is kept.
+
+    Removing text is the risky direction: a misread would hide a real command.
+    So a marker counts only where the shell reads code (not in quotes, not in a
+    comment), a delimiter must be one plain word, and a command holding a shape
+    the scanner does not model, or a heredoc with no terminator, keeps all its
+    text (DG-598 adversarial review, rounds 1 and 2).
+    """
+    if powershell:
+        return _here_string_text_removed(command)
+    if _UNMODELLED.search(command):
+        return command
+    removed = _heredoc_text_removed(command)
+    return command if removed is None else removed
 
 
 def _inner_line(words: list[str]) -> str | None:
@@ -175,10 +331,12 @@ def _inner_line(words: list[str]) -> str | None:
     return None
 
 
-def _segments(command: str) -> list[tuple[str, str, list[str]]]:
+def _segments(
+    command: str, powershell: bool = False
+) -> list[tuple[str, str, list[str]]]:
     """``(operator, segment, words)`` for every command *command* runs, the
     ones inside a wrapper included, heredoc text left out."""
-    pending = [_without_heredoc_bodies(command)]
+    pending = [without_heredoc_bodies(command, powershell=powershell)]
     found: list[tuple[str, str, list[str]]] = []
     steps = 0
     while pending and steps < _MAX_UNWRAP:
@@ -192,13 +350,13 @@ def _segments(command: str) -> list[tuple[str, str, list[str]]]:
             found.append((operator, segment, words))
             inner = _inner_line(words)
             if inner:
-                pending.append(_without_heredoc_bodies(inner))
+                pending.append(without_heredoc_bodies(inner, powershell=powershell))
     return found
 
 
-def _commands(command: str) -> list[tuple[str, list[str]]]:
+def _commands(command: str, powershell: bool = False) -> list[tuple[str, list[str]]]:
     """``(operator, words)`` for every command *command* runs, wrappers included."""
-    return [(operator, words) for operator, _segment, words in _segments(command)]
+    return [(op, words) for op, _segment, words in _segments(command, powershell)]
 
 
 def _after_options(words: list[str], with_value: frozenset[str]) -> list[str]:
@@ -261,9 +419,10 @@ def _merges_pull_request(words: list[str]) -> bool:
 SHELL_TOOLS: Final = frozenset({"Bash", "PowerShell"})
 
 
-def merges_or_pushes_protected(command: str) -> bool:
-    """Whether *command* merges a pull request or pushes to a protected branch."""
-    for _operator, words in _commands(command):
+def merges_or_pushes_protected(command: str, powershell: bool = False) -> bool:
+    """Whether *command* merges a pull request or pushes to a protected branch.
+    *powershell* says the command is PowerShell, whose here-strings are text."""
+    for _operator, words in _commands(command, powershell):
         program = _program(words[0])
         if program == "gh" and _merges_pull_request(words):
             return True
@@ -301,10 +460,10 @@ def _python_reads_stdin(
     return segment_has_heredoc or piped
 
 
-def feeds_interpreter_stdin(command: str) -> bool:
+def feeds_interpreter_stdin(command: str, powershell: bool = False) -> bool:
     """Whether *command* starts Python reading its program from stdin:
     ``python -``, a heredoc into ``python``, or a pipe into a bare ``python``."""
-    for operator, segment, words in _segments(command):
+    for operator, segment, words in _segments(command, powershell):
         if not _PYTHON.match(_program(words[0])):
             continue
         if _python_reads_stdin(words, "<<" in segment, operator == "|"):

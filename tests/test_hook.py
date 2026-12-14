@@ -463,16 +463,17 @@ class TestDG465HookFloorDeniesSkippingTheHooks:
             )
             assert decision.permission is None
 
-        def test_reading_the_hooks_path_config_is_not_a_false_alarm_exemption(
+        def test_reading_the_hooks_path_config_is_not_denied(
             self,
         ) -> None:
-            """Not an exemption -- documented as the same greedy trade-off the
-            deny side already makes everywhere else: a read of
-            core.hooksPath still costs a prompt, not a lockout."""
+            """DG-598 reverses the greedy trade-off this test used to pin: a
+            read of core.hooksPath skips nothing, and read-only looks were most
+            of the fence's measured false denials (docs/fences.md). Writing it
+            stays denied (tests/test_hook_bypass_read_only.py)."""
             decision = hook.decide(
                 payload(command="git config --get core.hooksPath"), self.NO_RULES
             )
-            assert decision.permission == "deny"
+            assert decision.permission is None
 
         def test_an_unrelated_rm_is_not_denied(self) -> None:
             decision = hook.decide(

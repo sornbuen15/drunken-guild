@@ -38,7 +38,7 @@ Replayed: 45,916 tool calls and 1,450 typed prompts.
 | Secret floor | 38 | 26 | 20 reads or edits of `.env.example`, `.env.template` and similar templates; 6 commits whose message mentioned a secret command |
 | Settings deny | 164 | 146 | 145 `rm -rf` of a scratch directory, build cache, virtualenv or throwaway clone the agent had made; 1 review note whose text mentioned a denied command. True by the rule (agents do not delete), harmless in effect |
 | Unreadable call | 16 | 0 | every one was a malformed call the harness could not parse either |
-| Hook bypass | 27 | 21 | 15 read-only looks at `.git/hooks` or `core.hooksPath`; 5 commit messages, PR bodies or files whose text mentioned a bypass; 1 `core.hooksPath` set to its default |
+| Hook bypass | 27 → 10 after DG-598 | 21 → 2 | before: 15 read-only looks at `.git/hooks` or `core.hooksPath`, 5 texts that only mentioned a bypass, 1 `core.hooksPath` pointed at `.git/hooks`. After: a command with both `cp` and a `$(git rev-parse …)/hooks` substitution (the greedy shape DG-482 chose), and a `grep` whose pattern spelled a `git config core.hooksPath` command. Of the 8 left, 7 skip or disable hooks for real; the 8th points `core.hooksPath` at `.git/hooks` inside a worktree, where that path does not exist, so the hooks do not run |
 | Guild files | 0 | 0 | — |
 | Agent merge | 9 | 5 | pushes to `main` in throwaway repositories with a local bare remote, made to reproduce a bug |
 | Python on stdin | 673 | 0 | every one starts Python reading stdin; most fed it a heredoc, which does not hang, but the rule names the shape, and the Boss's own user-level hook has denied the same shape since 2026-11-02 |
@@ -54,10 +54,15 @@ prompt (4); a replan routed to `/prd` (1); a security reminder routed to a secur
 
 ## What the numbers say
 
-- **Hook bypass is the noisiest fence for its size:** 21 of 27 denials were false, mostly read-only
-  looks at the hooks. The floor denies `git config --get core.hooksPath` and `cat .git/hooks/...` on
-  purpose (it prefers a prompt to a missed bypass). A read-only carve-out is a follow-up, not part
-  of DG-588.
+- **Hook bypass was the noisiest fence for its size:** 21 of 27 denials were false, mostly read-only
+  looks at the hooks. DG-598 lets reading the setting, heredoc text and redirects to the null device
+  through; 2 false denials are left. Removing text is the risky direction, so the heredoc reader
+  fails safe: a marker counts only outside quotes and comments, a heredoc with no terminator, or a
+  command holding arithmetic, parameter expansion, ANSI-C quotes or a line continuation, keeps all
+  its text, and a heredoc piped into a shell, `eval`ed or sourced is still read. Five rounds of
+  adversarial review drove this; the first found that a quoted `<<EOF` decoy hid any command from
+  the fences merged in DG-588, which this change closes. `eval "<command>"` and `$'…'` quoting are
+  not read by this fence (neither was before DG-598).
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
