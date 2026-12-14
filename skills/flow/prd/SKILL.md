@@ -28,7 +28,7 @@ description: >
 
     **The Brief is the project's constitution.** Spec-driven tools open a project with one —
     mission, tech stack, roadmap, each in its own file. Here that agreement is the Brief at the top
-    of `PRD.md`, and the roadmap is Jira. Do not create a constitution, mission or roadmap file
+    of `PRD.md`, and the roadmap is the backlog `/breakdown` produces (in Jira when the project selected it). Do not create a constitution, mission or roadmap file
     beside it; when someone asks for one, point them at the Brief.
   </why_one_file>
 

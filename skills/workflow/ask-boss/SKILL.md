@@ -59,8 +59,8 @@ description: >
 
       Then say in your own output that the task is waiting on an answer, and move on. "Parking" a
       task means exactly that: do not perform the step, and choose something else. There is no
-      board to mark it on — Jira's status and assignee are the only record, and there is no second
-      one to keep in sync.
+      board to mark it on: when the project tracks work in Jira, its status and assignee are the
+      record; otherwise your own output is. Do not keep a second record in sync.
     </step>
 
     <step n="3" name="Finish what you started">

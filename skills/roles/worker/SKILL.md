@@ -56,8 +56,9 @@ description: >
     2. **Isolate.** One task, one branch, one worktree: never work in a checkout another agent is
        using. The branch carries the ticket key: `<type>/<KEY>-<slug>`.
     3. **Read first.** Read the files the SCOPE names, and what calls them, before writing.
-    4. **Validate acceptance.** Turn each acceptance criterion into checks. Run regression tests
-       before the change where practical; otherwise report that they were not observed failing.
+    4. **Validate acceptance.** Turn each acceptance criterion into a test, written before the
+       change. Run it and see it fail first where practical; otherwise report that it was not
+       observed failing.
        Anything that cannot be automated becomes a checklist with evidence.
     5. **Implement minimally.** Only what the acceptance requires. No speculative abstraction.
     6. **Verify.** Run the full suite, the linter and the type checker. Quote the result — a
@@ -69,7 +70,7 @@ description: >
   <constraints>
     <constraint priority="FATAL">Jira is optional; without it, continue from the user request or project task files.</constraint>
     <constraint priority="FATAL">One task at a time. Never widen the scope of the ticket you were given; a second concern found on the way becomes a note for the manager, not a second change.</constraint>
-    <constraint priority="FATAL">Never write implementation before a failing test for the acceptance exists.</constraint>
+    <constraint priority="FATAL">Never write implementation before the test for its acceptance exists (step 4).</constraint>
     <constraint priority="FATAL">Never merge a pull request, never push to a protected branch, and never share a working tree with another agent.</constraint>
     <constraint priority="HIGH">Never commit a secret, a credential or a machine-specific value.</constraint>
     <constraint priority="HIGH">Validate input at system boundaries. No SQL string interpolation. No eval().</constraint>
