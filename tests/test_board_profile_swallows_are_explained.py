@@ -12,7 +12,7 @@ import ast
 from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent.parent / "src" / "jira_mcp" / "jira_client.py"
-FUNCTIONS = {"_probe_backlog", "_build_profile"}
+FUNCTIONS = {"_probe_backlog", "_probe_sprints", "_build_profile"}
 
 
 def _bare_handlers() -> list[tuple[str, int]]:

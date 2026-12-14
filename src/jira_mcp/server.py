@@ -1,10 +1,11 @@
 import json
+import re
 from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
 from core.context import ProjectContext
-from core.errors import ConfigError, ValidationError, as_tool_result
+from core.errors import ConfigError, UpstreamError, ValidationError, as_tool_result
 from core.registry import ProjectRegistry
 
 from . import assign, backlog, edits
@@ -304,12 +305,11 @@ async def jira_board_info(project: str) -> str:
                 "type": profile.type,
             },
             "backlog": profile.backlog,
-            "sprints": False,
+            "sprints": profile.sprints,
             "known": profile.known,
             "issue_types": await client.issue_types(),
             "settable_fields": await client.settable_fields(),
             "note": (
-                "No board on this site supports sprints, surveyed 2026-08-16. "
                 "Backlog membership is independent of status. Priority is not "
                 "settable on a team-managed project; use labels. Field ids are "
                 "per instance -- read them here, never hardcode one."
@@ -575,12 +575,121 @@ def review_retro() -> str:
     )
 
 
+async def _place_for_active_work(client: JiraClient, key: str) -> str:
+    """Put *key* where the board shows active work, before its status changes.
+
+    DG-576. Decided by the probed board profile, never by the board's type
+    name (see :class:`BoardProfile`). Returns a one-line note saying where the
+    issue went; raises, having changed nothing, whenever the right place is
+    unknown or the move did not happen -- the caller then leaves the status
+    alone, so a failure never strands an In Progress issue in the backlog.
+    """
+    profile = await client.board_profile()
+    if not profile.known:
+        raise ConfigError(
+            f"Could not reach Jira's agile API to find {client.project_key}'s "
+            f"board, so {key} was left as it was.",
+            remediation=(
+                "Check the credential with `drunken-doctor` and try again. "
+                "Nothing was changed: not the status, not the board."
+            ),
+        )
+    if profile.id is None:
+        return (
+            f"Status only: {client.project_key} has no agile board (a "
+            "business-type project cannot have one), so there is no board to "
+            f"put {key} on."
+        )
+    if profile.sprints is None or (
+        profile.sprints is False and profile.backlog is None
+    ):
+        raise ConfigError(
+            f"{client.project_key}'s board {profile.id} did not answer whether "
+            f"it has {'sprints' if profile.sprints is None else 'a backlog'}, "
+            f"so {key} was left as it was rather than guessed at.",
+            remediation=(
+                "Run jira_board_info to see the board's profile, then try "
+                "again. Nothing was changed."
+            ),
+        )
+    if profile.sprints:
+        sprints = await client.active_sprints(profile.id)
+        if len(sprints) != 1:
+            names = ", ".join(str(s.get("name")) for s in sprints) or "none"
+            raise ConfigError(
+                f"{client.project_key}'s board uses sprints and has "
+                f"{len(sprints)} active sprint(s) ({names}), so there is no "
+                f"one active sprint to add {key} to. Nothing was changed.",
+                remediation=(
+                    "Ask the human to start a sprint (or say which one), then "
+                    "call this again."
+                ),
+            )
+        sprint = sprints[0]
+        moved = await client.add_to_sprint(int(sprint["id"]), [key])
+        if not moved.get("ok"):
+            raise UpstreamError(
+                f"Jira did not add {key} to sprint {sprint.get('name')!r}: "
+                f"{moved.get('entries')}. The status was left unchanged.",
+                remediation="Check the issue's permissions in Jira and try again.",
+            )
+        return f"Added to the active sprint {sprint.get('name')!r}."
+    if profile.backlog is False:
+        return (
+            f"Status only: the board ({profile.type!r}) has no backlog, so "
+            f"{key} is already on it."
+        )
+    moved = await client.move_to_board(int(profile.id), [key])
+    if not moved.get("ok"):
+        raise UpstreamError(
+            f"Jira did not move {key} out of the backlog onto the board: "
+            f"{moved.get('entries')}. The status was left unchanged.",
+            remediation="Check the issue's permissions in Jira and try again.",
+        )
+    return "Moved out of the backlog onto the board."
+
+
+_SLUG_MAX = 50
+
+
+def _branch_slug(summary: str) -> str:
+    """A branch-safe description from an issue summary: lowercase ASCII words
+    joined by hyphens, cut at a word boundary to at most 50 characters (a
+    single longer word is cut inside itself)."""
+    slug = ""
+    for word in re.findall(r"[a-z0-9]+", summary.lower()):
+        candidate = f"{slug}-{word}" if slug else word
+        if len(candidate) > _SLUG_MAX:
+            return slug or candidate[:_SLUG_MAX]
+        slug = candidate
+    return slug
+
+
+async def _worktree_command(client: JiraClient, key: str) -> str:
+    """The DG-288 command: a worktree of its own, on a descriptive branch.
+
+    The summary only names the branch, so a failure to read it falls back to
+    the bare key rather than undoing a start that already happened.
+    """
+    try:
+        fields = (await client.get_issue(key)).get("fields") or {}
+        summary = str(fields.get("summary") or "")
+        issue_type = str((fields.get("issuetype") or {}).get("name") or "")
+    except Exception:
+        # Naming is cosmetic; the start itself has already succeeded.
+        summary, issue_type = "", ""
+    prefix = "fix" if issue_type.lower() == "bug" else "feat"
+    slug = _branch_slug(summary)
+    branch = f"{prefix}/{key}-{slug}" if slug else f"{prefix}/{key}"
+    return f"git worktree add -b {branch} ../{key} <starting-branch>"
+
+
 @mcp.tool()  # type: ignore[misc]
 @as_tool_result
 async def jira_start_task(project: str, issue_key: str) -> str:
     """
-    Move an issue in `project` to In Progress and return the branch command to
-    run before coding.
+    Put an issue in `project` on the board, then In Progress; returns the
+    worktree command to run first.
     """
     client = get_client(project)
     keys = backlog.scope_keys(issue_key, client.project_key)
@@ -590,12 +699,18 @@ async def jira_start_task(project: str, issue_key: str) -> str:
             remediation="Call once per issue key.",
         )
     (key,) = keys
+    placement = await _place_for_active_work(client, key)
     await client.transition_issue(key, "In Progress")
-    git_command = f"git checkout -b feature/{key}"
+    git_command = await _worktree_command(client, key)
     return json.dumps(
         {
             "status": "In Progress",
-            "instruction": f"Task started. You MUST run this git command before coding: `{git_command}`",
+            "placement": placement,
+            "git_command": git_command,
+            "instruction": (
+                "Task started. Before coding, run this, with <starting-branch> "
+                f"the branch the repository's git workflow names: `{git_command}`"
+            ),
         },
         indent=2,
     )
@@ -618,6 +733,7 @@ async def jira_submit_for_review(
             remediation="Call once per issue key.",
         )
     (key,) = keys
+    placement = await _place_for_active_work(client, key)
     await client.transition_issue(key, "In Review")
 
     comment = f"**Code Submitted for Review**\n\n*PR Link:* {pr_link}\n*Files Changed:* {files_changed}"
@@ -626,6 +742,7 @@ async def jira_submit_for_review(
     return json.dumps(
         {
             "status": "In Review",
+            "placement": placement,
             "message": f"Successfully submitted {issue_key} for review. Integration tests should be run when all tasks reach In Review.",
         },
         indent=2,

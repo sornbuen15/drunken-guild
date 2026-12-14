@@ -83,8 +83,8 @@ Once connected, the AI Agent will automatically discover the following capabilit
 - `jira_add_comment`: Add a comment to an existing ticket.
 - `jira_edit_labels`: Add and/or remove labels on one ticket, leaving the others. Sent as add/remove operations, never as a replacement set, so two agents cannot drop each other's label (DG-368).
 - `jira_edit_issue`: Correct the summary and/or description of one ticket. Only the fields passed are sent; an empty argument is left unchanged, never cleared (DG-367).
-- `jira_start_task`: Pick up an issue and transition it to 'In Progress' in one call.
-- `jira_submit_for_review`: Transition an issue to 'In Review' and attach a PR link.
+- `jira_start_task`: Put an issue where the board shows active work, then 'In Progress', and return a `git worktree add` command on a descriptive branch. Placement follows the probed board profile (DG-576): no board or no backlog changes status only; a backlog moves it onto the board; sprints add it to the one active sprint. An unknown profile, no single active sprint or a failed move stops with nothing changed.
+- `jira_submit_for_review`: The same placement, then 'In Review' and a comment with the PR link.
 - `jira_assign`: Set or clear an issue's assignee. With the local board retired (DG-250), this is how an agent says "this one is mine".
 - `jira_board_info`: What this project's board is and what it can do -- id, name, type, and whether it has a backlog. Capability is **probed, not inferred from type**: a `kanban` board may have no backlog while a team-managed `simple` board has one.
 - `jira_move_to_backlog`: Move active issues off the board and into its backlog.

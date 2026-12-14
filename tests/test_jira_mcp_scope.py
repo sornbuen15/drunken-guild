@@ -26,6 +26,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from jira_mcp import server
+from jira_mcp.jira_client import BoardProfile
 
 
 def _fake_client(project_key: str = "DG") -> MagicMock:
@@ -38,6 +39,10 @@ def _fake_client(project_key: str = "DG") -> MagicMock:
     )
     fake.my_account_id = AsyncMock(return_value="acc-1")
     fake.transition_issue = AsyncMock(return_value={"ok": True})
+    # DG-576: start/submit read the board profile first; "no board" keeps them
+    # to the status change this file is about.
+    fake.board_profile = AsyncMock(return_value=BoardProfile(known=True))
+    fake.get_issue = AsyncMock(return_value={"fields": {"summary": "x"}})
     return fake
 
 
