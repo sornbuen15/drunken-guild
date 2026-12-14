@@ -37,10 +37,11 @@ without that server learns why the skill will not run.
 **The description is the trigger, and it is the only one.** Nothing matches keywords: the
 `description` of every installed skill is loaded at startup and the model decides from it, so a
 skill whose description does not say *when* it applies is a skill that never fires. Write it as an
-activity trigger — "Use when …" — and keep it **at most 400 characters**; the combined description
-across every installed skill is also **truncated at 1,536 characters** in that listing, a separate,
-measured ceiling on the total rather than on any one skill. The description costs on every turn, of
-every session, which is what both limits are against.
+activity trigger — "Use when …" — and keep it **at most 400 characters**. Claude Code itself cuts
+one skill's `description` plus `when_to_use` at 1,536 characters in the listing (a per-skill cap,
+not a total: https://code.claude.com/docs/en/skills); 400 is this repository's tighter limit. The
+description costs on every turn, of every session, so `tests/test_skill_description_budget.py`
+measures every skill's length and the total across core and extras skills in CI.
 
 **A `SKILL.md` body stays at most 120 lines** (DG-516) — light, not long, so it is read rather than
 skimmed; detail beyond that moves to a `references/` file the body names and that loads only when

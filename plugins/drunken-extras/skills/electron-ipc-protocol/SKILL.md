@@ -1,12 +1,11 @@
 ---
 name: electron-ipc-protocol
 description: >
-  The single IPC contract for Electron applications — context isolation, the preload bridge,
-  channel naming, and validating everything that crosses the process boundary. Apply whenever
-  the user is writing or reviewing communication between an Electron main process and a
-  renderer, wiring a preload script, exposing an API on `window`, or asking why something in
-  the renderer cannot reach the file system — even if they never say "IPC".
-  Trigger on /electron-ipc.
+  The single IPC contract for Electron apps — context isolation, the preload bridge, channel
+  naming, and validating everything that crosses the process boundary. Apply when writing or
+  reviewing main-to-renderer communication, wiring a preload script, exposing an API on `window`,
+  or asking why the renderer cannot reach the file system, even without saying "IPC". Trigger on
+  /electron-ipc.
 ---
 
 # Skill: Electron IPC Protocol
