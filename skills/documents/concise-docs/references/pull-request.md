@@ -24,9 +24,9 @@ For a local CI report, record:
 
 - Profile and run ID.
 - Report SHA and `overall` result.
-- The actual `ci verify PATH/report.json --json` outcome.
+- The actual verify outcome.
 
-When the project uses Local CI, run the `full` profile before PR handoff. Treat a report as current only when verification confirms its SHA matches the branch head and `overall=pass`. If selected Local CI is unavailable, state `not run` and why; never imply a pass. A project without Local CI follows its normal PR workflow without a local CI report.
+When a report counts as current, and what to write when Local CI is unavailable, is stated once in the build skill's `references/local-ci-handoff.md`.
 
 | Check | Status | Summary |
 |---|---|---|
