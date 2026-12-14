@@ -30,7 +30,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final, Literal, Optional, Sequence
 
-from . import ai_layer, content_scan, install, orphans, paths, secrets
+from . import ai_layer, content_scan, guild_files, install, orphans, paths, secrets
 from . import worktrees as ai_worktrees
 from .config_gen import (
     count_pins,
@@ -3324,6 +3324,38 @@ def _check_git_hooks(
         _check_git_hooks_for_root(report, name, git_root)
 
 
+def _check_guild_files(report: Report) -> None:
+    """DG-578: every installed guild skill and agent still matches the checksum the installer
+    recorded. A changed or missing file is named by path: a guild rule was edited in place."""
+    name = "guild_files.integrity"
+    skills_root, agents_root = guild_files.default_roots()
+    if not skills_root.is_dir():
+        report.add(name, "skip", f"No skills are installed at {skills_root}.")
+        return
+    changed = guild_files.modified_files(skills_root, agents_root)
+    if changed is None:
+        report.add(
+            name,
+            "warn",
+            f"No checksum manifest in {skills_root}; installed guild files cannot be checked.",
+            remediation="drunken-install all (records the manifest)",
+        )
+        return
+    if changed:
+        report.add(
+            name,
+            "fail",
+            f"{len(changed)} installed guild file(s) differ from the install: "
+            + ", ".join(changed),
+            remediation="Change rules in the drunken-guild repository, then drunken-install all "
+            "to restore these files.",
+        )
+        return
+    report.add(
+        name, "ok", f"Installed guild files match the manifest in {skills_root}."
+    )
+
+
 def run_doctor(
     project: Optional[str] = None,
     registry: Optional[ProjectRegistry] = None,
@@ -3355,6 +3387,7 @@ def run_doctor(
     _check_session_hook(report)
     _check_prompt_hook(report)
     _check_floor_hook(report)
+    _check_guild_files(report)
     _check_host_configs(report)
 
     if secrets.cached_refs():

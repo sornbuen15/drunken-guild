@@ -1,0 +1,194 @@
+"""Installed guild files: which paths they are, and whether they still match the install (DG-578).
+
+The skills and agents the guild installs under ``~/.claude/`` carry its rules. Any agent in any
+project runs as the same user and could rewrite them, so:
+
+* :func:`is_guild_file` tells ``drunken-hook`` that a Write/Edit targets one, and the hook denies it;
+* :func:`record_manifest` stores a SHA-256 of every installed guild file after an install;
+* :func:`modified_files` lists every recorded file that changed or disappeared, for
+  ``drunken-doctor``.
+
+A guild file is a file inside an installed folder named like a skill the guild ships, an agent
+adapter named like one it ships, either ``INDEX.md``, or the manifest itself. Anything else under
+``~/.claude/`` -- a user's own skill, a project's ``.claude/skills`` -- stays editable.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from typing import Any, Final, Optional
+
+MANIFEST_NAME: Final = ".drunken-guild-manifest.json"
+INDEX_NAME: Final = "INDEX.md"
+
+
+def default_roots() -> tuple[Path, Path]:
+    """The install's default skills and agents folders (``~/.claude/skills``, ``~/.claude/agents``)."""
+    from . import install
+
+    return install.default_target(), install.default_agents_target()
+
+
+def guild_names() -> tuple[frozenset[str], frozenset[str]]:
+    """(skill folder names, agent adapter names) the guild ships, extras included."""
+    from . import install
+
+    skills = set(install._skill_folders(install.packaged_skills_dir()))
+    agents = set(install._adapter_names(install.packaged_agents_dir()))
+    return (
+        frozenset(skills | install._extras_skill_names()),
+        frozenset(agents | install._extras_agent_names()),
+    )
+
+
+def _canonical(path: Path) -> str:
+    return os.path.normcase(str(path.resolve(strict=False)))
+
+
+def _relative_parts(path: Path, root: Path) -> Optional[tuple[str, ...]]:
+    """*path*'s parts below *root*, compared case-insensitively where the OS is, or ``None``."""
+    child, parent = _canonical(path), _canonical(root)
+    if not child.startswith(parent.rstrip(os.sep) + os.sep):
+        return None
+    return tuple(Path(child[len(parent) :].lstrip(os.sep)).parts)
+
+
+def is_guild_file(path_text: str, cwd: str = "") -> bool:
+    """Is *path_text* (relative to *cwd* when not absolute) an installed guild file?"""
+    path = Path(path_text).expanduser()
+    if not path.is_absolute():
+        if not cwd:
+            return False
+        path = Path(cwd) / path
+    # Cheap first: guild files only ever live under a `.claude` folder, and the hook runs on every
+    # Edit -- importing the installer to find the roots costs ~120ms a call (measured).
+    if ".claude" not in {os.path.normcase(p) for p in path.resolve(strict=False).parts}:
+        return False
+    skills_root, agents_root = default_roots()
+    in_skills = _relative_parts(path, skills_root)
+    in_agents = _relative_parts(path, agents_root)
+    if not in_skills and not in_agents:
+        return False
+    skill_names, agent_names = guild_names()
+    return _is_guild_skill_part(in_skills, skill_names) or _is_guild_agent_part(
+        in_agents, agent_names
+    )
+
+
+def _named(names: frozenset[str]) -> set[str]:
+    return {os.path.normcase(n) for n in names}
+
+
+def _is_guild_skill_part(
+    parts: Optional[tuple[str, ...]], names: frozenset[str]
+) -> bool:
+    """*parts* (already normcased, below the skills root) name the manifest, INDEX.md, or a file
+    inside a guild skill's folder."""
+    if not parts:
+        return False
+    if len(parts) == 1:
+        return parts[0] in _named(frozenset({MANIFEST_NAME, INDEX_NAME}))
+    return parts[0] in _named(names)
+
+
+def _is_guild_agent_part(
+    parts: Optional[tuple[str, ...]], names: frozenset[str]
+) -> bool:
+    """*parts* (already normcased, below the agents root) name INDEX.md or a guild agent's file."""
+    if not parts or len(parts) != 1:
+        return False
+    stem, suffix = os.path.splitext(parts[0])
+    if parts[0] == os.path.normcase(INDEX_NAME):
+        return True
+    return suffix.lower() == ".md" and stem in _named(names)
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _installed_guild_files(skills_root: Path, agents_root: Path) -> dict[str, Path]:
+    """{manifest key: installed path} for every guild file present now."""
+    skill_names, agent_names = guild_names()
+    found: dict[str, Path] = {}
+    for name in sorted(skill_names):
+        folder = skills_root / name
+        if folder.is_dir() and not folder.is_symlink():
+            for file in sorted(folder.rglob("*")):
+                if file.is_file() and not file.is_symlink():
+                    found["skills/" + file.relative_to(skills_root).as_posix()] = file
+    if (skills_root / INDEX_NAME).is_file():
+        found["skills/" + INDEX_NAME] = skills_root / INDEX_NAME
+    for name in sorted(agent_names):
+        file = agents_root / f"{name}.md"
+        if file.is_file() and not file.is_symlink():
+            found[f"agents/{name}.md"] = file
+    if (agents_root / INDEX_NAME).is_file():
+        found["agents/" + INDEX_NAME] = agents_root / INDEX_NAME
+    return found
+
+
+def _package_version() -> str:
+    # Imported here, not at module level: the hook imports this module on every Edit, and
+    # importlib.metadata alone costs it tens of milliseconds.
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("drunken-guild")
+    except PackageNotFoundError:
+        return ""
+
+
+def record_manifest(skills_root: Path, agents_root: Path) -> Path:
+    """Write the checksum of every installed guild file to the manifest; return its path."""
+    skills_root, agents_root = Path(skills_root), Path(agents_root)
+    files = _installed_guild_files(skills_root, agents_root)
+    data: dict[str, Any] = {
+        "version": _package_version(),
+        "skills_root": str(skills_root),
+        "agents_root": str(agents_root),
+        "files": {key: _digest(path) for key, path in files.items()},
+    }
+    manifest = skills_root / MANIFEST_NAME
+    skills_root.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(
+        json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return manifest
+
+
+def load_manifest(skills_root: Path) -> Optional[dict[str, str]]:
+    """The recorded {key: sha256}, or ``None`` when no readable manifest exists."""
+    try:
+        data = json.loads(
+            (Path(skills_root) / MANIFEST_NAME).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        return None
+    return {str(k): str(v) for k, v in files.items()}
+
+
+def _path_for(key: str, skills_root: Path, agents_root: Path) -> Path:
+    kind, _, rel = key.partition("/")
+    root = skills_root if kind == "skills" else agents_root
+    return root.joinpath(*rel.split("/"))
+
+
+def modified_files(skills_root: Path, agents_root: Path) -> Optional[list[str]]:
+    """Every recorded guild file that changed or is gone, as a path; ``None`` without a manifest."""
+    skills_root, agents_root = Path(skills_root), Path(agents_root)
+    recorded = load_manifest(skills_root)
+    if recorded is None:
+        return None
+    changed: list[str] = []
+    for key, digest in sorted(recorded.items()):
+        path = _path_for(key, skills_root, agents_root)
+        if not path.is_file() or _digest(path) != digest:
+            changed.append(str(path))
+    return changed
