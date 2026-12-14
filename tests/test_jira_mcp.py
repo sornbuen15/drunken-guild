@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from jira_mcp.jira_client import JiraClient
+from jira_mcp.jira_client import BoardProfile, JiraClient
 from jira_mcp.server import jira_start_task, jira_submit_for_review
 
 
@@ -13,6 +13,9 @@ from jira_mcp.server import jira_start_task, jira_submit_for_review
 async def test_jira_start_task(mock_get_client: AsyncMock) -> None:
     mock_client = AsyncMock()
     mock_client.project_key = "DAGY"
+    # DG-576: no board means status only, the behaviour these two tests cover.
+    mock_client.board_profile.return_value = BoardProfile(known=True)
+    mock_client.get_issue.return_value = {"fields": {"summary": "x"}}
     mock_get_client.return_value = mock_client
 
     result_json = await jira_start_task("dg", "DAGY-29")
@@ -20,7 +23,9 @@ async def test_jira_start_task(mock_get_client: AsyncMock) -> None:
 
     mock_client.transition_issue.assert_called_once_with("DAGY-29", "In Progress")
     assert result["status"] == "In Progress"
-    assert "git checkout -b feature/DAGY-29" in result["instruction"]
+    # DG-576 / DG-288: a worktree on a descriptive branch, not checkout -b.
+    assert result["git_command"].startswith("git worktree add -b feat/DAGY-29")
+    assert result["git_command"] in result["instruction"]
 
 
 @pytest.mark.asyncio
@@ -28,6 +33,9 @@ async def test_jira_start_task(mock_get_client: AsyncMock) -> None:
 async def test_jira_submit_for_review(mock_get_client: AsyncMock) -> None:
     mock_client = AsyncMock()
     mock_client.project_key = "DAGY"
+    # DG-576: no board means status only, the behaviour these two tests cover.
+    mock_client.board_profile.return_value = BoardProfile(known=True)
+    mock_client.get_issue.return_value = {"fields": {"summary": "x"}}
     mock_get_client.return_value = mock_client
 
     result_json = await jira_submit_for_review(
