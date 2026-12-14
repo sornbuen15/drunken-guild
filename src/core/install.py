@@ -1298,6 +1298,25 @@ def _strings(data: dict[str, Any], key: str) -> list[str]:
     return [_normalize_for_match(s) for s in raw if isinstance(s, str) and s]
 
 
+#: A Thai tone mark or vowel sign written after a consonant. A marker followed by one is part of
+#: a different word: the question particle ไหม is not ไหม้ ("burnt", "the server crashed").
+_THAI_COMBINING: Final = "ัิ-ฺ็-๎"
+
+
+def _thai_marker_hit(prompt: str, data: dict[str, Any]) -> bool:
+    """A Thai question/analysis word in *prompt*, matched as spelled (tone marks kept, unlike
+    :func:`_normalize_for_match`), after removing the ``thai_not`` phrases."""
+    text = prompt.lower()
+    for phrase in data.get("thai_not") or []:
+        if isinstance(phrase, str) and phrase:
+            text = text.replace(phrase, " ")
+    for word in data.get("thai") or []:
+        if isinstance(word, str) and word:
+            if re.search(re.escape(word) + f"(?![{_THAI_COMBINING}])", text):
+                return True
+    return False
+
+
 def _reads_as_no_action(prompt: str, data: Optional[dict[str, Any]]) -> bool:
     """Does *prompt* read as a question, an explanation, an analysis, a review or a plan?
 
@@ -1310,7 +1329,7 @@ def _reads_as_no_action(prompt: str, data: Optional[dict[str, Any]]) -> bool:
     text = _normalize_for_match(prompt)
     if "?" in text or "？" in text:
         return True
-    if any(word in text for word in _strings(data, "thai")):
+    if _thai_marker_hit(prompt, data):
         return True
     if any(_keyword_hits(phrase, text) for phrase in _strings(data, "phrases")):
         return True

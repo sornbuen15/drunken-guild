@@ -147,3 +147,26 @@ def test_build_and_worker_are_dropped_even_if_the_file_forgets_one(
     assert not ACTION.search(
         install.route_text("How would you fix this bug?", *installed)
     )
+
+
+#: Review finding on e14b43c: action requests that a substring or leading-word marker wrongly
+#: read as questions. Each must keep its build/worker suggestion.
+NOT_QUESTIONS = [
+    "เซิร์ฟเวอร์ไหม้ แก้บั๊กด่วนให้หน่อย",
+    "ทำอะไรก็ได้ที่จะแก้ DG-12 ให้เสร็จวันนี้",
+    "สมควรรีบแก้ DG-12 เดี๋ยวนี้เลย",
+    "ไหนลองแก้ DG-12 ดูหน่อย",
+    "When you can, implement DG-12.",
+]
+
+
+@pytest.mark.parametrize("prompt", NOT_QUESTIONS)
+def test_an_action_request_is_not_read_as_a_question(installed, prompt) -> None:
+    assert ACTION.search(install.route_text(prompt, *installed)), prompt
+
+
+@pytest.mark.parametrize("prompt", ["แก้ DG-12 ได้มั๊ย", "บั๊กนี้แก้ได้มัย"])
+def test_spelling_variants_of_the_thai_particle_are_questions(
+    installed, prompt
+) -> None:
+    assert not ACTION.search(install.route_text(prompt, *installed))
