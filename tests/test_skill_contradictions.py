@@ -17,7 +17,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = [ROOT / "skills", ROOT / "agents", ROOT / "plugins" / "drunken-extras"]
+SOURCES = [
+    ROOT / "skills",
+    ROOT / "agents",
+    ROOT / "plugins" / "drunken-extras",
+    ROOT / "docs",
+    ROOT / "src" / "core" / "templates",
+]
 
 #: (rule id, the rule as AGENTS.md states it, wording that contradicts it).
 PINNED = [
