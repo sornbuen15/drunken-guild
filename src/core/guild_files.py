@@ -80,6 +80,17 @@ def _relative_parts(path: Path, root: Path) -> Optional[tuple[str, ...]]:
     return tuple(Path(child[len(parent) :].lstrip(os.sep)).parts)
 
 
+def _may_be_guild_file(path: Path) -> bool:
+    """False only when *path* certainly is not a guild file: not under a `.claude` folder and not
+    a file with a second hard link. A path Windows cannot even resolve is not one either."""
+    try:
+        if ".claude" in {os.path.normcase(p) for p in path.resolve(strict=False).parts}:
+            return True
+        return os.stat(path).st_nlink > 1
+    except (OSError, ValueError):
+        return False
+
+
 def is_guild_file(path_text: str, cwd: str = "") -> bool:
     """Is *path_text* (relative to *cwd* when not absolute) an installed guild file?"""
     path = Path(path_text).expanduser()
@@ -87,9 +98,11 @@ def is_guild_file(path_text: str, cwd: str = "") -> bool:
         if not cwd:
             return False
         path = Path(cwd) / path
-    # Cheap first: guild files only ever live under a `.claude` folder, and the hook runs on every
-    # Edit -- importing the installer to find the roots costs ~120ms a call (measured).
-    if ".claude" not in {os.path.normcase(p) for p in path.resolve(strict=False).parts}:
+    # Cheap first: guild files live under a `.claude` folder, and the hook runs on every Edit --
+    # importing the installer to find the roots costs ~120ms a call (measured). A hard link is the
+    # one way to reach a guild file from a path outside `.claude` (review of 79c71e5), so a file
+    # with more than one link always goes on to the identity check.
+    if not _may_be_guild_file(path):
         return False
     skills_root, agents_root = default_roots()
     in_skills = _relative_parts(path, skills_root)

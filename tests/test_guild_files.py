@@ -234,3 +234,25 @@ def test_a_new_file_in_a_guild_folder_through_an_alias_is_denied(claude) -> None
     for alias in _aliases(skills / "build" / "SKILL.md"):
         new_file = alias[: -len("SKILL.md")] + "extra-rule.md"
         assert _edit(new_file, "Write").permission == "deny", new_file
+
+
+def test_a_hard_link_outside_claude_is_denied(claude, tmp_path) -> None:
+    skills, _ = claude
+    link = tmp_path / "elsewhere" / "alias.md"
+    link.parent.mkdir()
+    os.link(skills / "build" / "SKILL.md", link)
+    assert _edit(link, "Edit").permission == "deny"
+
+
+def test_an_ordinary_file_outside_claude_stays_editable(claude, tmp_path) -> None:
+    plain = tmp_path / "notes.md"
+    plain.write_text("x", encoding="utf-8")
+    assert _edit(plain).permission is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows device paths")
+def test_a_path_windows_cannot_resolve_gives_a_decision_not_an_exception(
+    claude,
+) -> None:
+    decision = _edit("\\\\?\\GLOBALROOT\\??\\Q:\\x\\y\\z.md", "Write")
+    assert decision.permission is None
