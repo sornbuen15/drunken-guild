@@ -690,7 +690,18 @@ def _denies_hooks_path_config(segment: str) -> bool:
     the setting is still denied.
     """
     lowered = segment.lower()
-    if "core.hookspath" in lowered and _has_word(segment, "git"):
+    # A commit message (`-m "..."`) is text: naming the setting there sets
+    # nothing. Unless it holds a command substitution, which runs even inside
+    # double quotes (DG-598 adversarial review, round 4): then nothing is skipped.
+    runs_code = "$(" in segment or "`" in segment
+    outside_messages = (
+        lowered
+        if runs_code
+        else " ".join(
+            _tokens_eligible_for_flag_matching(_tokenize_shell_words(segment))
+        ).lower()
+    )
+    if "core.hookspath" in outside_messages and _has_word(segment, "git"):
         return not _reads_hooks_path_only(segment)
     return "hookspath" in lowered and bool(_GIT_CONFIG_FILE_PATTERN.search(segment))
 
@@ -1378,9 +1389,9 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # pushing to a protected branch, and Python fed its program on stdin.
     if tool_name in hook_fences.SHELL_TOOLS:
         command = str(tool_input.get("command", ""))
-        if hook_fences.merges_or_pushes_protected(command):
+        if hook_fences.merges_or_pushes_protected(command, tool_name == "PowerShell"):
             return Decision("deny", AGENT_MERGE)
-        if hook_fences.feeds_interpreter_stdin(command):
+        if hook_fences.feeds_interpreter_stdin(command, tool_name == "PowerShell"):
             return Decision("deny", STDIN_INTERPRETER)
 
     # 6. Everything else is the harness's own business. Silence, not `allow`:

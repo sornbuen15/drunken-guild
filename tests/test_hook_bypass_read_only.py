@@ -45,6 +45,8 @@ def test_reading_the_hooks_is_not_denied(command: str) -> None:
 
 TEXT_ONLY = [
     "git commit -q -F - <<'EOF'\nfix(hook): deny --no-verify on commit\nEOF",
+    'git add -A && git commit -q -m "fix(hook): read core.hooksPath without a prompt"',
+    "git commit -m 'docs: core.hooksPath is fenced' -m 'second paragraph'",
     "git commit -m \"$(cat <<'EOF'\ndocs: never pass --no-verify\nEOF\n)\"",
     "gh pr create --base develop --body \"$(cat <<'EOF'\n"
     'Blocks git -c core.hooksPath=/dev/null commit\nEOF\n)"',
@@ -87,6 +89,11 @@ STILL_DENIED = [
     "git config --local --unset-all core.hooksPath",
     "git -c core.hooksPath=/x config --get core.hooksPath",
     "git config --get core.hooksPath && git config core.hooksPath /x",
+    'git -c core.hooksPath=/x commit -m "core.hooksPath"',
+    "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/x'\" git commit -m x",
+    "git commit -m x -c core.hooksPath=/x",
+    'git commit -m "$(git config core.hooksPath /tmp/evil)"',
+    'git commit -m "`git config core.hooksPath /tmp/evil`"',
     "echo x > $(git rev-parse --git-path hooks)/pre-push 2>/dev/null",
     "ls 2>/dev/null; cat x >> $(git rev-parse --git-common-dir)/hooks/pre-commit",
 ]
@@ -96,3 +103,81 @@ STILL_DENIED = [
 def test_real_bypasses_are_still_denied(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
+
+
+#: DG-598 adversarial review (BLOCK): a quoted "<<EOF" is not a heredoc, so the
+#: lines after it are commands and must be read. Each decoy hides one command.
+DECOYS = [
+    ('echo "x <<EOF"\ngit commit --no-verify -m x\nEOF', hook.HOOK_FLOOR_BYPASS),
+    (
+        "echo 'a <<EOF'\ngit config core.hooksPath /tmp/evil\nEOF",
+        hook.HOOK_FLOOR_BYPASS,
+    ),
+    ('echo "<<EOF"\nSKIP=ruff git commit -m x\nEOF', hook.HOOK_FLOOR_BYPASS),
+    ('echo "<<EOF"\npre-commit uninstall\nEOF', hook.HOOK_FLOOR_BYPASS),
+    ('echo "<<EOF"\nrm .git/hooks/pre-commit\nEOF', hook.HOOK_FLOOR_BYPASS),
+    ('echo "<<EOF"\ncat evil > .git/hooks/pre-commit\nEOF', hook.HOOK_FLOOR_BYPASS),
+    (
+        'git commit -m "two\nlines <<EOF"\ngit commit --no-verify -m y\nEOF',
+        hook.HOOK_FLOOR_BYPASS,
+    ),
+    ('echo "x <<EOF"\ngit push origin main\nEOF', hook.AGENT_MERGE),
+    ('echo "x <<EOF"\npython -\nEOF', hook.STDIN_INTERPRETER),
+    ("echo x # <<EOF\ngit push origin main\nEOF", hook.AGENT_MERGE),
+]
+
+
+@pytest.mark.parametrize(("command", "reason"), DECOYS)
+def test_a_quoted_heredoc_marker_hides_nothing(command: str, reason: str) -> None:
+    assert _decide(command).reason == reason, command
+
+
+#: Real heredocs inside a command substitution are still recognised, quoted or not.
+REAL_HEREDOC_TEXT = [
+    "git commit -m \"$(cat <<'EOF'\nfix: never pass --no-verify\nEOF\n)\"",
+    "gh pr create --body \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+    "x=$(cat <<EOF\npython -\nEOF\n)",
+    # An escaped quote is a literal character, so this is a real heredoc for echo.
+    'echo \\"<<EOF\ngit push origin main\nEOF',
+]
+
+
+@pytest.mark.parametrize("command", REAL_HEREDOC_TEXT)
+def test_a_heredoc_inside_a_substitution_is_still_text(command: str) -> None:
+    assert _decide(command).permission is None, command
+
+
+#: DG-598 adversarial review, round 2: shapes the scanner could misread. When
+#: in doubt the text is kept and read, so each hidden command is still seen.
+DECOYS_ROUND_2 = [
+    "echo @'\ndecoy\n';git commit --no-verify -m x\n'@",
+    'cat <<"E"OF\nbody\nEOF\ngit commit --no-verify -m x',
+    "echo $((x<<EOF))\ngit commit --no-verify -m x\nEOF",
+    "echo $[x<<EOF]\ngit commit --no-verify -m x\nEOF",
+    "((x<<EOF))\ngit commit --no-verify -m x\nEOF",
+    "echo ${x/<<EOF/y}\ngit commit --no-verify -m x\nEOF",
+    "bash \\\n<<EOF\ngit commit --no-verify -m x\nEOF",
+    "cat <<EOF\nno terminator follows\ngit commit --no-verify -m x",
+    pytest.param(
+        "echo $'a\\'b <<EOF'\ngit commit --no-verify -m x\nEOF",
+        marks=pytest.mark.xfail(
+            strict=True,
+            reason="pre-existing on develop: the segment split does not model $'...' quoting",
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize("command", DECOYS_ROUND_2)
+def test_a_misread_heredoc_hides_nothing(command: str) -> None:
+    assert _decide(command).reason == hook.HOOK_FLOOR_BYPASS, command
+
+
+def test_a_powershell_here_string_is_text_only_in_powershell() -> None:
+    # The apostrophe would end a bash quote; in a PowerShell here-string it is text.
+    command = "$t = @'\nit's done\ngit push origin main\n'@\nWrite-Output $t"
+    decision = hook.decide(
+        {"tool_name": "PowerShell", "tool_input": {"command": command}, "cwd": ""},
+        NO_RULES,
+    )
+    assert decision.permission is None
