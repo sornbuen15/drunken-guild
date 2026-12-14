@@ -1,13 +1,11 @@
 ---
 name: reviewer
 description: >
-  The reusable reviewer role — quality and security in one. Use
-  to review a manager's plan (one round, as comments), to review a worker's tests before
-  implementation starts, and to review a proposed change before integration — checking that
-  every acceptance line has a test that can fail, that the change does what the task asked
-  and nothing else. It flags material security concerns and offers a focused security review when
-  useful; a full assessment is performed when requested or project guidance calls for it. It
-  comments and gives a verdict; it does not write the feature and never merges.
+  The reusable reviewer role — quality and security in one. Use to review a plan (one round, as
+  comments), a worker's tests before implementation, or a proposed change before integration:
+  every acceptance line has a test that can fail, and the change does what was asked and nothing
+  else. Flags material security concerns; comments and gives a verdict, never writes the feature,
+  never merges.
 ---
 
 # Skill: Reviewer Role

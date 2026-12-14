@@ -9,7 +9,7 @@ edit by hand; edit the agent frontmatter instead.
 - `manager` (`claude-opus-5`) — This is the reusable manager role for planning work — not an agent-specific subagent contract. Use it to understand project requirements, propose tasks and dependencies, and present decisions to the h
   Path: $HOME/.claude/agents/manager.md
 
-- `reviewer` (`claude-sonnet-5`) — The reusable reviewer role — quality and security in one. Use to review a manager's plan (one round, as comments), to review a worker's tests before implementation starts, and to review a proposed cha
+- `reviewer` (`claude-sonnet-5`) — The reusable reviewer role — quality and security in one. Use to review a plan (one round, as comments), a worker's tests before implementation, or a proposed change before integration: every acceptan
   Path: $HOME/.claude/agents/reviewer.md
 
 - `worker` (`claude-sonnet-5`) — This is the reusable worker role. Use it to implement one approved task from user-provided context, project files or an optional registered tracker, validate acceptance and provide the review handoff
