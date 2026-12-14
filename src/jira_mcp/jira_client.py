@@ -577,8 +577,9 @@ class JiraClient:
     async def board_profile(self) -> BoardProfile:
         """This project's board and what it can do. One lookup per process.
 
-        Cached including the healthy answer, so the common case costs two calls
-        for the life of the server and nothing thereafter.
+        Cached including the healthy answer, so the common case costs three
+        calls (boards, backlog probe, sprint probe; DG-576) for the life of the
+        server and nothing thereafter.
         """
         if self._profile is None:
             self._profile = await self._build_profile()

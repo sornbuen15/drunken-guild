@@ -15,6 +15,7 @@ async def test_jira_start_task(mock_get_client: AsyncMock) -> None:
     mock_client.project_key = "DAGY"
     # DG-576: no board means status only, the behaviour these two tests cover.
     mock_client.board_profile.return_value = BoardProfile(known=True)
+    mock_client.get_issue.return_value = {"fields": {"summary": "x"}}
     mock_get_client.return_value = mock_client
 
     result_json = await jira_start_task("dg", "DAGY-29")
@@ -34,6 +35,7 @@ async def test_jira_submit_for_review(mock_get_client: AsyncMock) -> None:
     mock_client.project_key = "DAGY"
     # DG-576: no board means status only, the behaviour these two tests cover.
     mock_client.board_profile.return_value = BoardProfile(known=True)
+    mock_client.get_issue.return_value = {"fields": {"summary": "x"}}
     mock_get_client.return_value = mock_client
 
     result_json = await jira_submit_for_review(

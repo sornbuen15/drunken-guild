@@ -393,3 +393,18 @@ async def test_the_profile_carries_the_sprint_probe() -> None:
 
     assert profile.sprints is False
     client._probe_sprints.assert_awaited_once_with(7)
+
+
+# --- jira_board_info reports the probe, not a constant ----------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sprints", [True, False, None])
+async def test_board_info_reports_the_probed_sprints(sprints) -> None:
+    fake = _fake_client(BoardProfile(id=7, backlog=True, sprints=sprints))
+    fake.issue_types = AsyncMock(return_value=["Task"])
+    fake.settable_fields = AsyncMock(return_value={})
+    with patch.object(server, "get_client", return_value=fake):
+        info = json.loads(await server.jira_board_info("drunken-guild"))
+
+    assert info["sprints"] is sprints
