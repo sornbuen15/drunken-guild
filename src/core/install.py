@@ -1239,7 +1239,11 @@ GUILD_ROUTE_FALLBACK: Final = "drunken-install route"
 #: the Agent tool with its subagent_type; everything else is called through the Skill tool --
 #: see :func:`_render_route_text`, which fills in the clause(s) between these two.
 _ROUTE_PREFIX: Final = "Guild routing for this prompt: before doing the work, call "
-_ROUTE_SUFFIX: Final = ". Do this first, then follow what it says."
+#: DG-566: the hook only suggests. It used to end ". Do this first, then follow what it says.",
+#: an order that turned a question into a build -- measured right in 16 of 28 prompts.
+_ROUTE_SUFFIX: Final = (
+    ". A suggestion only: skip it when the prompt does not ask for this work."
+)
 
 
 def _route_table_path() -> Path:
@@ -1268,6 +1272,88 @@ def _load_route_table() -> list[dict[str, Any]]:
     if not isinstance(data, list):
         return []
     return [row for row in data if isinstance(row, dict)]
+
+
+def _load_no_action() -> Optional[dict[str, Any]]:
+    """``data/route_no_action.json`` (DG-566), or ``None`` when it cannot be read.
+
+    Never raises. ``None`` makes :func:`_reads_as_no_action` answer yes for every prompt, so a
+    broken install says less (no build/worker suggestion), never something wrong.
+    """
+    packaged = importlib_resources.files("core").joinpath("data/route_no_action.json")
+    path = Path(str(packaged))
+    if not path.is_file():
+        path = _SOURCE_TREE / "src" / "core" / "data" / "route_no_action.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _strings(data: dict[str, Any], key: str) -> list[str]:
+    raw = data.get(key)
+    if not isinstance(raw, list):
+        return []
+    return [_normalize_for_match(s) for s in raw if isinstance(s, str) and s]
+
+
+#: Thai vowel signs and tone marks (U+0E31, U+0E34-U+0E3A, U+0E47-U+0E4E). A marker word
+#: followed by one is the start of a longer word, not the marker itself: the question particle
+#: "mai" (U+0E44 U+0E2B U+0E21) plus a tone mark spells "burnt", as in "the server crashed".
+_THAI_COMBINING: Final = "\u0e31\u0e34-\u0e3a\u0e47-\u0e4e"
+
+
+def _thai_marker_hit(prompt: str, data: dict[str, Any]) -> bool:
+    """A Thai question/analysis word in *prompt*, matched as spelled (tone marks kept, unlike
+    :func:`_normalize_for_match`), after removing the ``thai_not`` phrases."""
+    text = prompt.lower()
+    for phrase in data.get("thai_not") or []:
+        if isinstance(phrase, str) and phrase:
+            text = text.replace(phrase, " ")
+    for word in data.get("thai") or []:
+        if isinstance(word, str) and word:
+            if re.search(re.escape(word) + f"(?![{_THAI_COMBINING}])", text):
+                return True
+    return False
+
+
+def _reads_as_no_action(prompt: str, data: Optional[dict[str, Any]]) -> bool:
+    """Does *prompt* read as a question, an explanation, an analysis, a review or a plan?
+
+    Such a prompt does not authorize a change (AGENTS.md "Intent and authority"), so it must not
+    be routed to the build/worker path. Any ``?``, a Thai question or analysis word anywhere, an
+    English phrase anywhere, or an English question/review word opening any sentence.
+    """
+    if data is None:
+        return True
+    text = _normalize_for_match(prompt)
+    if "?" in text or "？" in text:
+        return True
+    if _thai_marker_hit(prompt, data):
+        return True
+    if any(_keyword_hits(phrase, text) for phrase in _strings(data, "phrases")):
+        return True
+    leading = _strings(data, "leading")
+    for sentence in re.split(r"[.!;:\n]+", text):
+        words = sentence.strip()
+        if words.startswith("please "):
+            words = words[len("please ") :].lstrip()
+        for lead in leading:
+            if words == lead or re.match(re.escape(lead) + r"(?![a-z0-9'])", words):
+                return True
+    return False
+
+
+def _no_action_drops(data: Optional[dict[str, Any]]) -> set[str]:
+    """The names a no-action prompt never gets -- the file's ``drop`` list, or build and worker
+    when the file is unreadable."""
+    if data is None:
+        return {"build", "worker"}
+    raw = data.get("drop")
+    if not isinstance(raw, list):
+        return {"build", "worker"}
+    return {s for s in raw if isinstance(s, str)} | {"build", "worker"}
 
 
 #: A Latin keyword this short is a real word on its own ("ui", "ux", "api", "pr") and a
@@ -1618,6 +1704,10 @@ def route_text(prompt: str, skills_target: Path, agents_target: Path) -> str:
     if not cleaned.strip():
         return ""
     candidates = _matched_names(cleaned, _load_route_table())
+    no_action = _load_no_action()
+    if candidates and _reads_as_no_action(cleaned, no_action):
+        dropped = _no_action_drops(no_action)
+        candidates = [n for n in candidates if n not in dropped]
     if not candidates:
         return ""
     skills_target = Path(skills_target)
