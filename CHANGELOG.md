@@ -83,7 +83,7 @@ The per-prompt routing hook stops over-triggering and sends build work to the wo
   `manager` — installed as both a skill and an agent) apart from a plain skill: a role is named
   through the Agent tool with its `subagent_type`, everything else through the Skill tool
   (DG-521).
-- A Thai or English ticket hand-off ("ทำ ticket ALPHA-12 ให้หน่อย", "implement ticket ALPHA-12")
+- A Thai or English ticket hand-off (a Thai "do ticket ALPHA-12", "implement ticket ALPHA-12")
   routes to `build` and the `worker` agent; a ticket key needs a Jira-looking shape (`utf-8` is not
   one), and bare "plan" or "architecture" without a work word no longer nominates anything. A real
   request after a pasted log is still found (noise is stripped before the 400-character window).

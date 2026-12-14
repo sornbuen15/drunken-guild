@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
+from . import hook_fences
 from . import permission_rules as pr
 from .exclude import GitCommandError, run_git
 
@@ -91,6 +92,20 @@ UNREADABLE = (
     "against it — including the deny rules. Refused rather than waved through: "
     "a call the hook cannot read is the one case where silence is the most "
     "dangerous answer it could give."
+)
+
+AGENT_MERGE = (
+    "Blocked by drunken-hook: agents do not merge pull requests or push to a "
+    "protected branch (main, master, develop); a human reviews and merges "
+    "(DG-588). Push your own branch and open a pull request. If this genuinely "
+    "has to happen, ask the Boss to run it."
+)
+
+STDIN_INTERPRETER = (
+    "Blocked by drunken-hook: Python reading its program from stdin (python -, "
+    "a heredoc or a pipe into python) hangs in the REPL loop on Windows and has "
+    "filled a disk (DG-588). Write the code to a file and run python -I <file>. "
+    "If stdin is genuinely needed, ask the Boss."
 )
 
 GUILD_FILE = (
@@ -1294,7 +1309,16 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     if _edits_guild_file(tool_name, tool_input, cwd):
         return Decision("deny", GUILD_FILE)
 
-    # 5. Everything else is the harness's own business. Silence, not `allow`:
+    # 5. DG-588: fences on what a shell command does -- an agent merging or
+    # pushing to a protected branch, and Python fed its program on stdin.
+    if tool_name in hook_fences.SHELL_TOOLS:
+        command = str(tool_input.get("command", ""))
+        if hook_fences.merges_or_pushes_protected(command):
+            return Decision("deny", AGENT_MERGE)
+        if hook_fences.feeds_interpreter_stdin(command):
+            return Decision("deny", STDIN_INTERPRETER)
+
+    # 6. Everything else is the harness's own business. Silence, not `allow`:
     # the hook has a floor to enforce and no authority to widen anything.
     return Decision(None)
 
