@@ -97,7 +97,7 @@ description: >
   </execution_rules>
 
   <starting_states>
-    REQ-024: this step runs in whatever state it finds and never asks whether it may be
+    REQ-024: this step runs in whatever state it finds without asking whether it may be
     skipped. It names what it found as its starting point, and finishes fast when there is
     nothing to change.
 
@@ -145,7 +145,6 @@ description: >
     <constraint priority="FATAL">Writes no Jira ticket, and creates nothing on the board. Tickets come from `/breakdown`.</constraint>
     <constraint priority="FATAL">Never write `DOMAIN.md` before the Boss accepts the proposal.</constraint>
     <constraint priority="FATAL">Never invent a requirement, and never assign an id to one that lacks it.</constraint>
-    <constraint priority="HIGH">Never record an implementation decision in `DOMAIN.md`.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
+    <constraint priority="HIGH">`DOMAIN.md` holds vocabulary, contexts and invariants; implementation decisions go elsewhere.</constraint>
   </constraints>
 </system_prompt>

@@ -54,7 +54,8 @@ def test_nothing_is_written_before_the_boss_sees_it() -> None:
 def test_ids_defer_to_prd_rather_than_restating_it() -> None:
     """One surface: the id rule lives in /prd, and /replan points at it."""
     text = _text()
-    assert "renumber" in text and "reuse" in text
+    # DG-588: the id rule is a CI fence; /replan points at it and at /prd.
+    assert "fenced by CI (Requirement ids)" in " ".join(text.split())
     assert "`prd` skill" in text or "/prd" in text
 
 

@@ -110,3 +110,38 @@ def test_cli_reads_the_range_and_skips_merges(tmp_path: Path) -> None:
     result = run()
     assert result.returncode == 1
     assert "'WIP'" in result.stdout
+
+
+def test_a_long_subject_warns_and_does_not_fail() -> None:
+    """The Boss, 2026-12-14: a subject should stay within 72 characters, not must."""
+    long_subject = "feat(build): " + "x" * 70
+    assert names.subject_problems([("alpha", long_subject)]) == []
+    assert names.subject_warnings([("alpha", long_subject)]) != []
+    assert names.subject_warnings([("alpha", "feat(build): short")]) == []
+    assert names.subject_warnings([("dependabot[bot]", long_subject)]) == []
+
+
+def test_cli_prints_the_warning_and_exits_zero(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "develop")
+    _git(tmp_path, "config", "user.email", "alpha@example.invalid")
+    _git(tmp_path, "config", "user.name", "alpha")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "chore: base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "feat(x): " + "y" * 80)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(SCRIPT),
+            "--branch",
+            "feat/x",
+            "--commits",
+            f"{base}..HEAD",
+            "--repo",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout
+    assert "warning" in result.stdout and "72" in result.stdout

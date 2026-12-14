@@ -46,6 +46,21 @@ def branch_problems(branch: str) -> list[str]:
     ]
 
 
+#: A subject should stay within this many characters; past it CI warns, and
+#: does not fail (the Boss, 2026-12-14: "should not exceed", not "must not").
+SUBJECT_SOFT_LIMIT = 72
+
+
+def subject_warnings(subjects: list[tuple[str, str]]) -> list[str]:
+    """*subjects* is ``(author, subject)`` per commit."""
+    return [
+        f"commit {subject!r} is {len(subject)} characters; "
+        f"keep it within {SUBJECT_SOFT_LIMIT}"
+        for author, subject in subjects
+        if not author.endswith("[bot]") and len(subject) > SUBJECT_SOFT_LIMIT
+    ]
+
+
 def subject_problems(subjects: list[tuple[str, str]]) -> list[str]:
     """*subjects* is ``(author, subject)`` per commit."""
     return [
@@ -75,7 +90,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     found = branch_problems(args.branch)
     if args.commits:
-        found += subject_problems(_subjects(args.repo, args.commits))
+        subjects = _subjects(args.repo, args.commits)
+        found += subject_problems(subjects)
+        for warning in subject_warnings(subjects):
+            print(f"git names: warning: {warning}")
     for problem in found:
         print(f"git names: {problem}")
     if not found:

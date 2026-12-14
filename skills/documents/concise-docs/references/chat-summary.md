@@ -1,6 +1,6 @@
 # Example — chat/session summary
 
-The decision, first. Then what is still open, as a short list — never a transcript.
+The decision, first. Then what is still open, as a short list, not a transcript.
 
 **Decided:** ship the install script with `--dry-run` as the default; `--apply` writes.
 

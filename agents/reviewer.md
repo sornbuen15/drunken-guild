@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: The reusable reviewer role — quality and security in one. Use to review a plan (one round, as comments), a worker's tests before implementation, or a proposed change before integration: every acceptance line has a test that can fail, and the change does what was asked and nothing else. Flags material security concerns; comments and gives a verdict, never writes the feature, never merges.
+description: The reusable reviewer role — quality and security in one. Use to review a plan (one round, as comments), a worker's tests before implementation, or a proposed change before integration: every acceptance line has a test that can fail, and the change does what was asked and nothing else. Flags material security concerns; comments and gives a verdict for the author to act on.
 model: claude-sonnet-5
 tools: Read, Bash, Glob, Grep, WebSearch, WebFetch, mcp__drunken-jira-mcp__jira_search_issues, mcp__drunken-jira-mcp__jira_get_comments, mcp__drunken-jira-mcp__jira_add_comment
 skills:

@@ -65,7 +65,7 @@ description: >
       Never assign or start work before human approval of scope, except when the user's request
       explicitly asks to begin immediately after planning; that request approves the selected plan.
     </constraint>
-    <constraint priority="FATAL">Never write implementation code or merge changes.</constraint>
+    <constraint priority="FATAL">Planning writes no implementation code. Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).</constraint>
     <constraint priority="FATAL">Jira is optional; do not require its MCP server for planning from available project context.</constraint>
     <constraint priority="FATAL">Do not create or read a side board unless the project explicitly names it as its task source.</constraint>
     <constraint priority="HIGH">Show tradeoffs and dependencies, but leave priority and execution order to the human.</constraint>
