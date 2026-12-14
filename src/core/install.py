@@ -1425,7 +1425,9 @@ _ROUTE_STDIN_CAP: Final = 65536
 
 _FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)")
 _QUOTE_LINE_RE = re.compile(r"^\s*>")
-_PASTED_TAG_OPEN_RE = re.compile(r"^\s*<([a-zA-Z][\w-]*)>\s*$")
+#: DG-600: the harness writes ``<pasted_content id="68d5">``; an opening tag with attributes
+#: is still an opening tag, or the pasted text inside it is read as the request.
+_PASTED_TAG_OPEN_RE = re.compile(r"^\s*<([a-zA-Z][\w-]*)(?:\s+[^<>]*)?>\s*$")
 _PASTED_TAG_CLOSE_RE = re.compile(r"^\s*</([a-zA-Z][\w-]*)>\s*$")
 
 #: DG-521 SCOPE item 1/3: a line that looks like one row of a ``drunken-doctor`` style report --
@@ -1454,6 +1456,16 @@ def _is_log_looking_line(line: str) -> bool:
         or _LOG_SUMMARY_LINE_RE.search(line)
         or _LOG_TABULAR_LINE_RE.search(line)
     )
+
+
+#: DG-600: the opening the harness writes when it resumes a session after compaction. The
+#: summary that follows restates the whole earlier session, so every step keyword appears in
+#: it; 24 of 437 recorded suggestions were made on one (docs/fences.md).
+_COMPACTION_SUMMARY_OPENING = "This session is being continued from a previous conversation that ran out of context."
+
+
+def _is_compaction_summary(prompt: str) -> bool:
+    return prompt.lstrip().startswith(_COMPACTION_SUMMARY_OPENING)
 
 
 def _strip_noise(text: str) -> str:
@@ -1699,6 +1711,8 @@ def route_text(prompt: str, skills_target: Path, agents_target: Path) -> str:
     bug the cap is meant to catch.
     """
     if not isinstance(prompt, str) or not prompt:
+        return ""
+    if _is_compaction_summary(prompt):
         return ""
     cleaned = _strip_noise(prompt[:_ROUTE_STDIN_CAP])[:_ROUTE_PROMPT_PREFIX_LEN]
     if not cleaned.strip():

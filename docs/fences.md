@@ -46,11 +46,17 @@ Replayed: 45,916 tool calls and 1,450 typed prompts.
 | Route hook | Prompts | With a suggestion | Wrong in a sample of 60 |
 |---|---|---|---|
 | `drunken-install route` | 1,450 | 437 | 19 (32%) |
+| after DG-600 | 1,453 | 406 | 14 (23%), a new sample of 60 |
 
 A route suggestion is wrong when the prompt did not ask for the suggested work. The 19 were: a
 pushed branch or a pull request routed to `reviewer` instead of `git-workflow` (4); a discussion or
 question or plan routed to the wrong skill or role (9); a compaction summary or pasted text read as a
 prompt (4); a replan routed to `/prd` (1); a security reminder routed to a security review (1).
+
+DG-600 stops the route hook on a compaction summary and recognises a pasted block that carries
+attributes (`<pasted_content id="…">`), which it used to read as the request: 32 fewer suggestions,
+none left on either. The 14 wrong in the new sample are questions or remarks routed to work, and
+pull-request requests routed to `reviewer`; a long paste with no tags is still read as a prompt.
 
 ## What the numbers say
 
@@ -67,8 +73,8 @@ prompt (4); a replan routed to `/prd` (1); a security reminder routed to a secur
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
   stands (agents do not delete); the cost is a list handed to the Boss.
-- **About a third of the route hook's suggestions are wrong** (19 of 60 sampled). Compaction
-  summaries and pasted text should never be routed.
+- **About a third of the route hook's suggestions were wrong** (19 of 60 sampled); after DG-600,
+  14 of a new 60. What is left is questions and remarks read as requests.
 - **The new fences were measured before they shipped:** the first stdin fence read heredoc text
   as commands; it now strips heredoc and here-string bodies, and the
   adversarial review's wrapper findings (`cmd /c`, `powershell -Command`, `eval`, `xargs`,
