@@ -102,3 +102,65 @@ def test_every_exclusion_needs_a_reason(tmp_path, capsys, line, ok) -> None:
     assert _run(tmp_path, report, "--source", str(source)) == (0 if ok else 1)
     if not ok:
         assert "mod.py:2" in capsys.readouterr().out
+
+
+def test_a_no_branch_pragma_needs_a_reason_too(tmp_path, capsys) -> None:
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "mod.py").write_text(
+        "if x:  # pragma: no branch\n    pass\n", encoding="utf-8"
+    )
+    report = _report(tmp_path, {"src/app/domain/order.py": 100.0}, totals=100.0)
+    assert _run(tmp_path, report, "--source", str(source)) == 1
+    assert "mod.py:1" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("pyproject.toml", '[tool.coverage.report]\nexclude_also = ["def __repr__"]\n'),
+        (
+            "pyproject.toml",
+            '[tool.coverage.report]\nexclude_lines = ["raise NotImplementedError"]\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.coverage.report]\npartial_branches = ["while True:"]\n',
+        ),
+        ("pyproject.toml", '[tool.coverage.run]\nomit = ["src/app/domain/*"]\n'),
+        (".coveragerc", "[report]\nexclude_also =\n    def __repr__\n"),
+        (".coveragerc", "[run]\nomit = src/app/domain/legacy.py\n"),
+    ],
+)
+def test_an_exclusion_in_the_coverage_config_fails(
+    tmp_path, capsys, name, text
+) -> None:
+    config = tmp_path / name
+    config.write_text(text, encoding="utf-8")
+    report = _report(tmp_path, {"src/app/domain/order.py": 100.0}, totals=100.0)
+    assert _run(tmp_path, report, "--config", str(config)) == 1
+    assert name in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        (
+            "pyproject.toml",
+            '[tool.coverage.run]\nbranch = true\nomit = ["tests/*", "src/app/migrations/*"]\n',
+        ),
+        (".coveragerc", "[run]\nbranch = True\n"),
+    ],
+)
+def test_a_config_that_excludes_nothing_from_the_domain_passes(
+    tmp_path, name, text
+) -> None:
+    config = tmp_path / name
+    config.write_text(text, encoding="utf-8")
+    report = _report(tmp_path, {"src/app/domain/order.py": 100.0}, totals=100.0)
+    assert _run(tmp_path, report, "--config", str(config)) == 0
+
+
+def test_a_missing_config_file_is_not_an_error(tmp_path) -> None:
+    report = _report(tmp_path, {"src/app/domain/order.py": 100.0}, totals=100.0)
+    assert _run(tmp_path, report, "--config", str(tmp_path / ".coveragerc")) == 0

@@ -7,7 +7,7 @@ copies to enforce the workflow's gates on every pull request (DG-569):
 |---|---|
 | `lint` | `ruff check` or `ruff format --check` |
 | `types` | `mypy src` |
-| `test` | a failing test; domain code below 100% line-and-branch coverage; the project below its floor; a `pragma: no cover` with no reason |
+| `test` | a failing test; domain code below 100% line-and-branch coverage; the project below its floor; a coverage pragma with no reason; an exclusion pattern in the coverage configuration |
 | `secrets` | gitleaks finds a secret in the history |
 | `audit` | `pip-audit --strict` finds a known vulnerability in the locked dependencies |
 | `sast` | bandit finds a medium-or-higher issue |
@@ -26,8 +26,10 @@ Copying is a pull request the project's owner reviews and merges; the template i
 3. Set `DOMAIN_PATH` and `COVERAGE_FLOOR` at the top of the workflow. Domain code is the code that
    holds the business rules; it needs 100% line-and-branch coverage. The floor applies to the
    project total.
-4. Give every `# pragma: no cover` a reason after it: `# pragma: no cover - only reached on
-   Windows`. The gate fails on one without.
+4. Give every `# pragma: no cover` and `# pragma: no branch` a reason after it:
+   `# pragma: no cover - only reached on Windows`. The gate fails on one without, and on any
+   `exclude_lines`, `exclude_also` or `partial_branches` in the coverage configuration, because
+   those exclude code with no reason where the code is.
 
 ## Settings only the owner can make
 

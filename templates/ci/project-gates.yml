@@ -65,7 +65,8 @@ jobs:
         run: |
           uv run coverage json -o coverage.json
           python scripts/check_coverage_gate.py coverage.json \
-            --domain "$DOMAIN_PATH" --floor "$COVERAGE_FLOOR" --source src
+            --domain "$DOMAIN_PATH" --floor "$COVERAGE_FLOOR" --source src \
+            --config pyproject.toml --config .coveragerc
 
   secrets:
     name: secrets
