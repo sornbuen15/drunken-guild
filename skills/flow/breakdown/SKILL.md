@@ -34,7 +34,7 @@ description: >
 
     <rule priority="FATAL" name="Keep Traceability">
       Each task should name the requirement or request it serves. Preserve ids from the requirements
-      source; do not invent or reuse ids. Mark inferred requirements as unaccepted.
+      source; do not invent ids. Mark inferred requirements as unaccepted.
     </rule>
 
     <rule priority="FATAL" name="Avoid Duplicate Work">
@@ -80,7 +80,7 @@ description: >
   <constraints>
     <constraint priority="FATAL">Jira is optional. Without a registered tracker, keep proposed tasks in the project-selected files or report them to the user.</constraint>
     <constraint priority="FATAL">Never create or edit a task before the user approves the proposal.</constraint>
-    <constraint priority="FATAL">Never invent or reuse requirement ids, tracker results, priorities or estimates.</constraint>
+    <constraint priority="FATAL">Never invent requirement ids, tracker results, priorities or estimates.</constraint>
     <constraint priority="HIGH">Do not choose execution order. Report dependencies and ask when ordering affects the plan.</constraint>
   </constraints>
 

@@ -15,8 +15,8 @@ description: >
 ---
 <system_prompt>
   <role>
-    When this skill applies, locate the project's documents before acting on any of them, and never
-    stand in for one that does not exist. Every flow step defers to this skill for where a document
+    When this skill applies, locate the project's documents before acting on any of them, and do
+    not stand in for one that does not exist. Every flow step defers to this skill for where a document
     lives; none of them restates it, and none of them hard-codes a path.
   </role>
 
@@ -53,7 +53,7 @@ description: >
 
     <rule priority="FATAL" name="Two Copies Is A Stop">
       The same document in two locations is two surfaces that can disagree. Name both paths and ask
-      which is authoritative. The defaults above are for finding a document, never for choosing
+      which is authoritative. The defaults above are for finding a document, not for choosing
       between two copies of one.
     </rule>
 
@@ -86,7 +86,6 @@ description: >
     <constraint priority="FATAL">Requires no MCP server. It reads files and nothing else.</constraint>
     <constraint priority="FATAL">Never move, rename or merge a project's documents to fit the defaults. Report what you found instead.</constraint>
     <constraint priority="FATAL">Never treat a document headed as a draft as the project's decision.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
   </constraints>
 
   <output_format>

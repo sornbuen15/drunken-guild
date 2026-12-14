@@ -54,8 +54,13 @@ def test_drunkenguild_main_prohibition_is_explicit() -> None:
     workflow = (ROOT / "skills" / "workflow" / "git-workflow" / "SKILL.md").read_text(
         encoding="utf-8"
     )
-    assert "Never push to `main`, open a pull request targeting" in workflow
-    assert "Never merge into `main`" in workflow
+    # DG-588: merging and pushing to `main` are fenced by drunken-hook; the
+    # skill points at the fence and keeps the unfenced part as a plain line.
+    assert "fenced by `drunken-hook` (Agent merge)" in workflow
+    assert (
+        "request targeting `main` waits for the Boss's explicit go-ahead"
+        in " ".join(workflow.split())
+    )
 
 
 def test_other_projects_instruction_files_are_preserved_by_policy() -> None:

@@ -34,7 +34,7 @@ ticket restating them is a second surface that can disagree.
 ## 2. The hierarchy
 
 ```
-REQ-xxx       lives in PRD.md. Never a Jira issue.
+REQ-xxx       lives in PRD.md, not in Jira.
   Epic          one bounded context from DOMAIN.md
     Story         one behaviour a customer would notice
     Task          one vertical slice, finishable in a day
@@ -271,7 +271,7 @@ AS A/I WANT/SO THAT, depending on the shape — live there, and nowhere else.
 
 Read `jira_board_info` rather than assuming. It reports the issue types this
 project accepts and the settable field ids, **which differ per instance** —
-never hardcode one you found in a payload. It also says whether the board has a
+read them from the tool rather than from a payload. It also says whether the board has a
 backlog, probed rather than inferred: type does not predict it, a kanban board
 may have none while a team-managed 'simple' board has one, and `backlog: null`
 means the question could not be answered — which is not the same as no.
@@ -282,7 +282,7 @@ means the question could not be answered — which is not the same as no.
   select valid parent issue" (HTTP 400; observed 2026-10-03, DG-448). A Task
   that belongs to a Story names that Story in its own description instead.
   Without `parent` the issue has no place in the hierarchy and Timeline stays
-  empty. Shared context goes **on the Epic and is linked**, never copied into
+  empty. Shared context goes **on the Epic and is linked**, not copied into
   each child.
 - **`labels`** — comma-separated, and this is how urgency is expressed, along
   with everything in §3. **`priority` cannot be set on a team-managed project
@@ -300,7 +300,7 @@ means the question could not be answered — which is not the same as no.
 TODO  →  IN PROGRESS  →  IN REVIEW  →  DONE
 ```
 
-**Never skip IN REVIEW**, including for your own work.
+Done is reached only from In Review, fenced by `jira_transition_issue` (Done needs review).
 
 ```
 jira_assign(key, "me")            # this one is mine
@@ -309,7 +309,7 @@ jira_start_task(key)              # → In Progress, and gives you the branch co
 jira_submit_for_review(key, pr, files)
 ```
 
-One ticket per phase, and **each phase must merge on its own** without breaking
+One ticket per phase, and **each phase merges on its own** without breaking
 the one before it. If three parts of a ticket all edit the same function, they
 are one PR, not three — branches taken from `develop` in parallel would
 conflict with each other.

@@ -26,8 +26,8 @@ description: >
     </rule>
 
     <rule priority="FATAL" name="Keep Requirement Identity Stable">
-      Follow the `prd` skill's rules for allocating and retiring requirement ids. Never renumber,
-      reuse or delete an id.
+      Follow the `prd` skill's rules for allocating and retiring requirement ids. Requirement ids
+      are fenced by CI (Requirement ids).
     </rule>
 
     <rule priority="FATAL" name="Trace Impact From Available Sources">
@@ -72,7 +72,6 @@ description: >
 
   <constraints>
     <constraint priority="FATAL">Never choose task priority or execution order.</constraint>
-    <constraint priority="FATAL">Never renumber, reuse or delete a requirement id.</constraint>
     <constraint priority="FATAL">Never close or rewrite in-progress work without its owner's approval.</constraint>
     <constraint priority="FATAL">Never claim a tracker was checked or updated when its integration was unavailable or unused.</constraint>
     <constraint priority="HIGH">Trackers are optional. Continue impact analysis with project files and user-provided context when no tracker is registered.</constraint>

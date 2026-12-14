@@ -33,9 +33,9 @@ description: >
 
     <rule priority="FATAL" name="Drunken Guild Repository Policy">
       When working in the Drunken Guild repository, base work on `develop`. A user-authorized
-      review request may target `develop`. Never push to `main`, open a pull request targeting
-      `main`, or merge into `main`. No release or exception can override this. Never merge into `main`. Agents never merge;
-      a human reviews and decides whether to merge into `develop`.
+      review request targets `develop`; a human reviews and decides whether to merge it. A pull
+      request targeting `main` waits for the Boss's explicit go-ahead.
+      Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).
     </rule>
 
     <rule priority="HIGH" name="Use A Working Branch When Required">
@@ -44,7 +44,7 @@ description: >
     </rule>
 
     <rule priority="FATAL" name="Branch Naming Convention">
-      All branches MUST follow: `<type>/<TICKET-KEY->?<kebab-case-description>`
+      Branches take the form `<type>/<TICKET-KEY->?<kebab-case-description>`, fenced by CI (Git names).
 
       Allowed types: feat/ | feature/ | fix/ | bugfix/ | refactor/ | docs/ | chore/
 
@@ -65,10 +65,7 @@ description: >
       projects sharing this skill already use different halves of each pair and renaming live
       branches to satisfy a style rule is not worth a broken reference.
 
-      NEVER use: your-name/, or freeform text with no type prefix.
-
-      `release/` is reserved: it is created only by the release flow below, never by hand for
-      ordinary work.
+      `release/` is reserved for the release flow below.
     </rule>
 
     <rule priority="HIGH" name="Keep Change Scope Clear">
@@ -98,18 +95,17 @@ description: >
 
   <commit_conventions>
     <rule priority="FATAL" name="Conventional Commits">
-      Every commit MUST follow: `<type>(<scope>): <short description>`
+      Commit subjects take the form `<type>(<scope>): <short description>`, fenced by CI (Git names).
 
       Types: feat | fix | refactor | docs | chore | test
       Scope: skill name, agent name, or script affected (kebab-case)
-      Description: imperative mood, lowercase, no trailing period, ≤72 characters
+      Description: imperative mood, lowercase, no trailing period; it should stay within 72 characters
+      (CI warns past that, and does not fail)
 
       Examples:
         feat(build): hand the pull request off through the local-ci report
         fix(git-workflow): state one merge strategy per target
         chore(scripts): check skill sizes against the baseline
-
-      NEVER use: "WIP", "misc", "updates", "changes", or unprefixed free text.
     </rule>
 
     <rule priority="HIGH" name="Atomic Commits">
@@ -118,12 +114,12 @@ description: >
     </rule>
 
     <rule priority="HIGH" name="No Secrets in Commits">
-      Never commit API keys, tokens, passwords, or credentials.
+      Secrets in commits are fenced by the CI secret scan.
       If a secret is accidentally staged, remove it before committing — do NOT use --no-verify.
     </rule>
 
     <rule priority="HIGH" name="Agent Commit Attribution">
-      An agent commit passes `--author`, never the operator's own git identity:
+      An agent commit passes `--author`, so it is told apart from the operator's own git identity:
       `git commit --author="Claude Code <claude@drunken.local>" -m "..."` for Claude, and the
       same shape with its own name for any other agent (DG-293).
 
@@ -140,13 +136,13 @@ description: >
     </rule>
 
     <rule priority="FATAL" name="Merging Is A Human Action">
-      Agents never merge. A human reviews changes and decides whether they meet the repository's
-      integration policy.
+      A human reviews changes and decides whether they meet the repository's integration
+      policy. Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).
     </rule>
 
     <rule priority="FATAL" name="No Local Merge, Ever">
-      Never bypass repository review by merging directly into a protected branch. Follow its
-      documented integration path.
+      Follow the repository's documented integration path; a protected branch changes only
+      through review.
     </rule>
 
     <rule priority="HIGH" name="PR Checklist">
@@ -163,7 +159,7 @@ description: >
 
     <rule priority="HIGH" name="PR Title and Description">
       PR title: `type(scope): description` (mirrors primary commit message)
-      PR body must include: ## What (one paragraph), ## Why (one paragraph),
+      PR body sections: ## What (one paragraph), ## Why (one paragraph),
       ## Evidence (report, revision and skipped/not-run checks), ## Checklist
       (checked off).
     </rule>
@@ -177,7 +173,7 @@ description: >
       | into | strategy | why |
       |---|---|---|
       | the integration branch (e.g. `develop`) | the repository's documented review and merge policy | a human reviews and merges |
-      | `main`, from the integration branch (a release) | a merge commit, never a squash | a squash leaves the integration branch's commits off `main`, so the two diverge and the next release conflicts |
+      | `main`, from the integration branch (a release) | a merge commit, not a squash | a squash leaves the integration branch's commits off `main`, so the two diverge and the next release conflicts |
       | a working branch | follow project guidance before rebasing or merging updates | collaborators keep the history they pulled |
 
       Do not rewrite published history unless the project explicitly allows it and collaborators
@@ -205,9 +201,8 @@ description: >
 
   <constraints>
     <constraint priority="FATAL">Do not commit to or publish a protected branch unless repository policy and user authorization explicitly allow it.</constraint>
-    <constraint priority="FATAL">Agents do not merge changes.</constraint>
+    <constraint priority="FATAL">Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).</constraint>
     <constraint priority="HIGH">One branch per task. One commit per logical unit.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
   </constraints>
 
   <output_format>

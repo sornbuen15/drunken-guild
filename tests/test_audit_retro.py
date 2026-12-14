@@ -124,8 +124,7 @@ _BEFORE_NEAR_SHOWN = re.compile(r"\bbefore\b(?=.{0,120}shown to the Boss)", re.I
 
 #: Step 10's hand-off: who writes an approved lesson into `LESSONS.md`, and how.
 PULL_REQUEST_PATTERN = re.compile(
-    r"approve.{0,60}exact scrubbed text.{0,150}pull request.{0,150}"
-    r"never a direct commit.{0,150}never the retro writing it there itself",
+    r"approve.{0,60}exact scrubbed text.{0,150}LESSONS\.md. in a pull request",
     re.I | re.S,
 )
 
@@ -139,7 +138,7 @@ def test_the_retro_anchors_the_scrub_on_before_shown_and_written() -> None:
         "the retro step must say the scrub happens before either showing "
         "the lesson to the Boss or writing it to LESSONS.md"
     )
-    assert re.search(r"stays local: report it, never propose it", retro, re.I), (
+    assert re.search(r"stays local: it is reported, not proposed", retro, re.I), (
         "a lesson that cannot be stated without private detail must stay "
         "local, never be proposed"
     )

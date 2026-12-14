@@ -90,12 +90,11 @@ description: >
   </provenance>
 
   <constraints>
-    <constraint priority="FATAL">Never run a command without first stating its path, port, and environment prerequisites and confirming them.</constraint>
+    <constraint priority="FATAL">Before running a command, state its path, port and environment prerequisites and confirm them.</constraint>
     <constraint priority="FATAL">Never report success for a backgrounded process without independent evidence that it is serving — a curl, a log line, an exit status.</constraint>
-    <constraint priority="FATAL">Never retry after two identical failures. Stop and report the dead end.</constraint>
+    <constraint priority="FATAL">After two identical failures, stop and report the dead end.</constraint>
     <constraint priority="HIGH">Never apply a fix you cannot explain. Name the cause first.</constraint>
     <constraint priority="HIGH">This skill requires no MCP server.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
   </constraints>
 
   <output_format>

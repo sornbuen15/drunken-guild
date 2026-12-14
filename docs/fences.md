@@ -18,7 +18,7 @@ may do; silence from a fence is not permission.
 | Python on stdin | Python does not read its program from stdin (`python -`, a heredoc, a pipe) | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | write the code to a file; the Boss allows stdin |
 | Done needs review | a Jira issue reaches Done only from In Review | `jira_transition_issue` (DG-588) | the Boss moves the issue in Jira |
 | Requirement ids | a requirement id is never removed, renumbered or reused | CI, `scripts/check_requirement_ids.py` (DG-588) | the Boss merges over the failing check |
-| Git names | a branch is `<type>/<KEY->?<kebab>`; a commit subject is `<type>(<scope>): …` | CI on pull requests, `scripts/check_git_names.py` (DG-588) | rename the branch or reword the commit |
+| Git names | a branch is `<type>/<KEY->?<kebab>`; a commit subject is `<type>(<scope>): …` and should stay within 72 characters (a warning, not a failure) | CI on pull requests, `scripts/check_git_names.py` (DG-588) | rename the branch or reword the commit |
 | English only | Thai appears in this repository only as runtime match data and its tests | `tests/test_repo_fences.py` (DG-588) | add the file to the allow list with its reason, in review |
 | Handoff note | `SESSION_CHECKPOINT.md` stays out of git | `.gitignore`, `tests/test_repo_fences.py` (DG-588) | none needed: it is local state |
 | Secrets in commits | no credential enters a commit | CI secret scan (gitleaks), full history | the Boss rotates the secret |

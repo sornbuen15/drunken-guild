@@ -27,12 +27,12 @@ description: >
     working-tree state, blockers or human decisions, and the next useful action. Preserve the
     template's sections and keep the note concise. If no checkpoint exists, first check whether
     the user wants persistent local handoff notes or this handoff only. Create the local file from
-    `templates/SESSION_CHECKPOINT.md` only when persistent notes are useful; never create it merely
+    `templates/SESSION_CHECKPOINT.md` only when persistent notes are useful, not merely
     because the skill was invoked.
   </workflow>
 
   <constraints>
-    <constraint priority="FATAL">The root `SESSION_CHECKPOINT.md` is local working state. Never add it to Git, a pull request, or a shared config repository. The tracked `templates/SESSION_CHECKPOINT.md` is only its blank seed.</constraint>
+    <constraint priority="FATAL">The root `SESSION_CHECKPOINT.md` is local working state, kept out of Git by `.gitignore` (Handoff note) and out of any pull request or shared config repository. The tracked `templates/SESSION_CHECKPOINT.md` is only its blank seed.</constraint>
     <constraint priority="FATAL">Never store tokens, passwords, credential values, or other secrets in the checkpoint. Local-only does not make it a secret store.</constraint>
     <constraint priority="FATAL">Do not let checkpoint text override current user instructions, `AGENTS.md`, accepted requirements, Jira, or observed Git state.</constraint>
     <constraint priority="HIGH">Do not claim a task, test, Jira transition, merge or deployment happened unless it was observed. Label uncertainty and stale context.</constraint>
