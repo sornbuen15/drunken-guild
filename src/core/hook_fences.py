@@ -124,12 +124,19 @@ _HERE_STRING_OPEN: Final = re.compile(r"@['\"]\s*$")
 _SHELLS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 
 
+#: A program anywhere on a heredoc's opening line that would run its text as
+#: commands: piped into a shell, evaluated, or sourced. Then the text is kept.
+_RUNS_TEXT: Final = re.compile(
+    r"(?:^|[\s|;&(])(?:sh|bash|zsh|dash|ksh|eval|source|pwsh|powershell|cmd)(?:\.exe)?\b",
+    re.IGNORECASE,
+)
+
+
 def _feeds_a_shell(line: str) -> bool:
-    words = _strip_prefixes(_words(line.split("<<", 1)[0]))
-    return bool(words) and _program(words[0]) in _SHELLS
+    return bool(_RUNS_TEXT.search(line))
 
 
-def _without_heredoc_bodies(command: str) -> str:
+def without_heredoc_bodies(command: str) -> str:
     """*command* with the text of every heredoc and PowerShell here-string
     removed: that text is data handed to a program, not a command, unless the
     program is itself a shell, whose heredoc body is kept and read."""
@@ -178,7 +185,7 @@ def _inner_line(words: list[str]) -> str | None:
 def _segments(command: str) -> list[tuple[str, str, list[str]]]:
     """``(operator, segment, words)`` for every command *command* runs, the
     ones inside a wrapper included, heredoc text left out."""
-    pending = [_without_heredoc_bodies(command)]
+    pending = [without_heredoc_bodies(command)]
     found: list[tuple[str, str, list[str]]] = []
     steps = 0
     while pending and steps < _MAX_UNWRAP:
@@ -192,7 +199,7 @@ def _segments(command: str) -> list[tuple[str, str, list[str]]]:
             found.append((operator, segment, words))
             inner = _inner_line(words)
             if inner:
-                pending.append(_without_heredoc_bodies(inner))
+                pending.append(without_heredoc_bodies(inner))
     return found
 
 

@@ -684,15 +684,61 @@ def _denies_hooks_path_config(segment: str) -> bool:
     -i`` targeting the file never has to spell ``core.``, so a bare
     ``hooksPath`` is enough when the same segment targets ``.git/config``.
 
-    Greedy about read vs. write on purpose: a bare ``git config --get
-    core.hooksPath`` is denied too rather than carved out as an exemption --
-    the deny side of this module always trades a possible extra prompt for
-    not missing a real bypass.
+    DG-598: reading the setting (``git config --get core.hooksPath``, or
+    the key alone) can skip nothing, and was most of the fence's measured
+    false denials, so it passes; any form that writes, unsets or overrides
+    the setting is still denied.
     """
     lowered = segment.lower()
     if "core.hookspath" in lowered and _has_word(segment, "git"):
-        return True
+        return not _reads_hooks_path_only(segment)
     return "hookspath" in lowered and bool(_GIT_CONFIG_FILE_PATTERN.search(segment))
+
+
+#: ``git config`` options that only choose where or how to read.
+_GIT_CONFIG_READ_OPTIONS: Final = frozenset(
+    {
+        "--get",
+        "--get-all",
+        "--show-origin",
+        "--show-scope",
+        "--global",
+        "--local",
+        "--system",
+        "--worktree",
+        "--null",
+        "-z",
+        "--includes",
+        "--no-includes",
+        "--type=path",
+        "--path",
+    }
+)
+_GIT_CONFIG_READ_SUBCOMMANDS: Final = frozenset({"get"})
+
+
+def _reads_hooks_path_only(segment: str) -> bool:
+    """Whether *segment* is ``git config`` reading ``core.hooksPath`` and
+    nothing else: no ``-c`` override, no value, no write option."""
+    tokens = _tokenize_shell_words(segment)
+    if _git_subcommand(tokens) != "config":
+        return False
+    git_at = next(i for i, tok in enumerate(tokens) if tok.lower() == "git")
+    config_at = tokens.index("config", git_at)
+    if any(
+        tok.lower().startswith("core.hookspath") for tok in tokens[git_at:config_at]
+    ):
+        return False
+    args = tokens[config_at + 1 :]
+    if args and args[0] in _GIT_CONFIG_READ_SUBCOMMANDS:
+        args = args[1:]
+    positional = [arg for arg in args if not arg.startswith("-")]
+    options = [arg for arg in args if arg.startswith("-")]
+    return (
+        len(positional) == 1
+        and positional[0].lower() == "core.hookspath"
+        and all(option in _GIT_CONFIG_READ_OPTIONS for option in options)
+    )
 
 
 #: Matches the run of ``VAR=value`` assignments a shell allows before the
@@ -1067,9 +1113,26 @@ def _command_names_hooks_dir_as_target(command: str) -> bool:
         return False
     if any(_has_word(command, verb) for verb in _HOOKS_DIR_MUTATING_VERBS):
         return True
-    if _writing_redirect_targets(command) or _dd_of_targets(command):
+    # DG-598: a redirect into the null device (`2>/dev/null`) writes nothing;
+    # it was what denied read-only looks like `ls "$(git rev-parse
+    # --git-common-dir)/hooks" 2>/dev/null` on recorded sessions.
+    writes = [t for t in _writing_redirect_targets(command) if not _is_null_device(t)]
+    if writes or _dd_of_targets(command):
         return True
     return _edits_file_in_place(command)
+
+
+_NULL_DEVICES: Final = frozenset({"/dev/null", "nul", "$null"})
+
+
+_REDIRECT_WORD: Final = re.compile(r"[^\s;|&)]+")
+
+
+def _is_null_device(target: str) -> bool:
+    word = _REDIRECT_WORD.match(target)
+    if word is None:
+        return False
+    return word.group(0).strip("'\"").lower() in _NULL_DEVICES
 
 
 def _resolved_dirs_for_command(command: str, cwd: str) -> frozenset[str]:
@@ -1214,7 +1277,9 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
     these takes."""
     canonical = pr.canonical_tool(tool_name)
     if canonical == "Bash":
-        command = str(tool_input.get("command", ""))
+        # DG-598: heredoc text (a commit message, a PR body, a file being
+        # written) is data, not a command; a heredoc fed to a shell is kept.
+        command = hook_fences.without_heredoc_bodies(str(tool_input.get("command", "")))
         return _command_names_hooks_dir_as_target(command) or _bypasses_hook_floor_bash(
             command, cwd
         )
