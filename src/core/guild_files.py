@@ -44,8 +44,32 @@ def guild_names() -> tuple[frozenset[str], frozenset[str]]:
     )
 
 
+#: Windows device-path prefixes that name the same file as the plain path: ``\\?\C:\x``,
+#: ``\\.\C:\x`` and ``\\?\UNC\server\share`` (= ``\\server\share``). Review of f341022: a
+#: ``\\?\``-prefixed path walked past the containment check onto an installed guild file.
+_DEVICE_PREFIXES: Final = ("\\\\?\\unc\\", "\\\\.\\unc\\", "\\\\?\\", "\\\\.\\")
+
+
+def _strip_device_prefix(text: str) -> str:
+    """*text* (already normcased) without a Windows device-path prefix."""
+    lowered = text.lower()
+    for prefix in _DEVICE_PREFIXES:
+        if lowered.startswith(prefix):
+            rest = text[len(prefix) :]
+            return "\\\\" + rest if "unc" in prefix else rest
+    return text
+
+
 def _canonical(path: Path) -> str:
-    return os.path.normcase(str(path.resolve(strict=False)))
+    """One comparable spelling: absolute, links followed, case-folded where the OS folds case,
+    forward slashes as separators and no device-path prefix -- applied to both sides."""
+    text = os.path.normcase(str(path))
+    if os.name == "nt":
+        text = _strip_device_prefix(text.replace("/", "\\"))
+    resolved = os.path.normcase(str(Path(text).resolve(strict=False)))
+    if os.name == "nt":
+        resolved = _strip_device_prefix(resolved)
+    return resolved
 
 
 def _relative_parts(path: Path, root: Path) -> Optional[tuple[str, ...]]:

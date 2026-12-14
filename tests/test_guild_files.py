@@ -13,6 +13,7 @@ here touches the real one.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -173,3 +174,26 @@ def test_the_installed_index_is_denied(claude, which) -> None:
     skills, agents = claude
     root = skills if which == "skills" else agents
     assert _edit(root / "INDEX.md").permission == "deny"
+
+
+#: Review of f341022: a Windows device-path prefix named the same file but escaped the check.
+DEVICE_PREFIXES = ["\\\\?\\", "\\\\.\\", "//?/"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows device paths")
+@pytest.mark.parametrize("prefix", DEVICE_PREFIXES)
+@pytest.mark.parametrize("tool", ["Edit", "Write", "MultiEdit", "NotebookEdit"])
+def test_a_device_path_prefix_does_not_get_past_the_hook(claude, prefix, tool) -> None:
+    skills, _ = claude
+    for target in (skills / "build" / "SKILL.md", skills / guild_files.MANIFEST_NAME):
+        decision = _edit(prefix + str(target), tool)
+        assert decision.permission == "deny", (prefix, target)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows device paths")
+def test_a_device_path_install_root_still_matches(claude, monkeypatch) -> None:
+    skills, agents = claude
+    monkeypatch.setattr(
+        guild_files, "default_roots", lambda: (Path("\\\\?\\" + str(skills)), agents)
+    )
+    assert _edit(skills / "build" / "SKILL.md").permission == "deny"
