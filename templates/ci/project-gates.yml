@@ -1,0 +1,104 @@
+name: Gates
+
+# The workflow gates a project copies from drunken-guild (DG-569): lint, type check, tests with a
+# coverage gate, secret scan, dependency audit and static security scan. Written for a Python
+# project managed with uv; `templates/ci/project-gates.md` says what to change for another stack,
+# what to copy with it (scripts/check_coverage_gate.py) and the settings only the owner can make
+# (required checks in a ruleset, owner review of .github/workflows/).
+#
+# Every job runs on GitHub-hosted Linux, which keeps a small project inside the free Actions
+# minutes; the job names below are the check names a ruleset requires, so do not rename one
+# without updating the ruleset.
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read-only: no job here writes to the repository.
+permissions:
+  contents: read
+
+env:
+  # Domain code must reach 100% line-and-branch coverage; everything else meets the floor.
+  # Change these two to the project's own layout and number; justify every `pragma: no cover`.
+  DOMAIN_PATH: src/app/domain
+  COVERAGE_FLOOR: "80"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra dev --python "$PYTHON_VERSION"
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  types:
+    name: types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra dev --python "$PYTHON_VERSION"
+      - run: uv run mypy src
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra dev --python "$PYTHON_VERSION"
+      - name: Tests with branch coverage
+        run: uv run pytest --cov=src --cov-branch --cov-report=term-missing
+      - name: Coverage gate
+        run: |
+          uv run coverage json -o coverage.json
+          python scripts/check_coverage_gate.py coverage.json \
+            --domain "$DOMAIN_PATH" --floor "$COVERAGE_FLOOR" --source src \
+            --config pyproject.toml --config .coveragerc
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Known vulnerabilities in the locked dependencies
+        run: |
+          uv export --frozen --all-extras --no-hashes --no-emit-project -o requirements-audit.txt
+          uvx pip-audit --strict --progress-spinner off -r requirements-audit.txt
+
+  sast:
+    name: sast
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Static security scan
+        run: uvx bandit -r src -ll

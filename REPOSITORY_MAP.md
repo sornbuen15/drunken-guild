@@ -49,6 +49,7 @@ Boss to decide (none currently — nothing forces it).
 | `PROJECT_BRIEF.md` | `GETTING_STARTED.md`, `Integration-Guide.md`, `skills/flow/prd/SKILL.md`, `skills/documents/project-docs/SKILL.md`, `tests/test_agents_md_pointers.py` (anchored sentence) | yes — optional pre-`/prd` drafting material, `/prd` reads and offers to consolidate it, nothing invents it as decided | **left at root**: not something `drunken-init` produces — `/prd` and a person writing it by hand are the only producers |
 | `REQUIREMENTS.md` | same as `PROJECT_BRIEF.md` | yes — same reasoning | **left at root**: same reasoning |
 | `ci/dependency-audit.yml`, `ci/dependency-audit.md` | `.github/workflows/dependency-audit.yml` (this repository's own adapted instance, says so in its own header comment), `scripts/detect_dependency_manifests.py` | yes — CI copy-paste material for a downstream project's own GitHub Actions, unrelated to `AGENTS.md`/`CLAUDE.md` entirely | **left at root**, untouched: no reference to update, and out of this ticket's blast radius either way |
+| `ci/project-gates.yml`, `ci/project-gates.md` | `scripts/check_coverage_gate.py` (the coverage gate it runs), `tests/test_project_ci_template.py` | yes — DG-569: the gates workflow a downstream project copies; nothing in this repository runs it | **left at root**, beside the other CI template |
 
 Mechanically checked by `tests/test_readme_templates_inventory.py`: every file that exists under
 `templates/` (recursively) has a row above, and every row names a file that exists — a file added
