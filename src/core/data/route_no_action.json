@@ -1,0 +1,20 @@
+{
+  "about": "DG-566. A prompt that reads as a question, an explanation, an analysis, a review or a plan never gets these names suggested, whatever else matched. Matching is case-insensitive with Thai tone marks ignored. 'leading' is checked at the start of each sentence (after an optional 'please'); 'phrases' and 'thai' anywhere; any '?' counts.",
+  "drop": ["build", "worker"],
+  "leading": [
+    "what", "why", "how", "when", "where", "which", "who", "whose",
+    "is", "are", "was", "were", "does", "did", "can", "could", "would", "should", "will", "may", "might", "shall",
+    "explain", "describe", "compare", "summarize", "summarise",
+    "review", "plan", "analyze", "analyse", "assess", "evaluate", "check", "verify", "audit",
+    "break", "have someone"
+  ],
+  "phrases": [
+    "do not edit", "don't edit", "without editing", "do not change", "don't change",
+    "might be worth", "worth doing", "worth fixing", "is it worth", "what do you think"
+  ],
+  "thai": [
+    "ไหม", "มั้ย", "หรือเปล่า", "รึเปล่า", "หรือไม่", "หรือยัง", "ใช่ไหม",
+    "ทำไม", "ยังไง", "อย่างไร", "อะไร", "เหรอ", "ไหน",
+    "อธิบาย", "วิเคราะห์", "รีวิว", "ตรวจสอบ", "ควร", "วางแผน"
+  ]
+}
