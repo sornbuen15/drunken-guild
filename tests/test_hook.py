@@ -37,7 +37,9 @@ def payload(tool_name="Bash", command="whoami", mode="default", cwd=None, **extr
     result = {
         "hook_event_name": "PreToolUse",
         "tool_name": tool_name,
-        "tool_input": {"command": command} if tool_name == "Bash" else extra,
+        "tool_input": (
+            {"command": command} if tool_name in ("Bash", "PowerShell") else extra
+        ),
         "permission_mode": mode,
     }
     if cwd is not None:

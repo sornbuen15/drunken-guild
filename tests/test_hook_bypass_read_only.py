@@ -158,13 +158,12 @@ DECOYS_ROUND_2 = [
     "echo ${x/<<EOF/y}\ngit commit --no-verify -m x\nEOF",
     "bash \\\n<<EOF\ngit commit --no-verify -m x\nEOF",
     "cat <<EOF\nno terminator follows\ngit commit --no-verify -m x",
-    pytest.param(
-        "echo $'a\\'b <<EOF'\ngit commit --no-verify -m x\nEOF",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="pre-existing on develop: the segment split does not model $'...' quoting",
-        ),
-    ),
+    # Fixed by DG-601: decoding `$'...'` ANSI-C quoting before any further
+    # scanning (`hook_fences.decode_ansi_c_quotes`) means the escaped quote
+    # inside it is read correctly, rather than being mistaken for the
+    # quote's own end -- which used to swallow the rest of the command,
+    # newlines included, into one inert quoted blob.
+    "echo $'a\\'b <<EOF'\ngit commit --no-verify -m x\nEOF",
 ]
 
 

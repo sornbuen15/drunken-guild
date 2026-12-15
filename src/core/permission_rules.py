@@ -38,6 +38,15 @@ from typing import Any, Final, Optional, Sequence
 #: first; the search tools use the second; notebooks the third.
 PATH_KEYS: Final = ("file_path", "path", "notebook_path")
 
+#: Tools whose ``command``/``tool_input`` key holds a shell command line this
+#: module's command-matching machinery reads -- ``Bash`` and ``PowerShell``.
+#: DG-601: a ``PowerShell`` call used to fall straight past the deny list,
+#: the built-in secret floor and the hook-bypass fence because each of those
+#: compared the tool name to the literal string ``"Bash"`` -- the floor is
+#: now one list both this module and :mod:`core.hook`/:mod:`core.hook_fences`
+#: read, so the next new shell tool is added in one place, not three.
+SHELL_TOOLS: Final = frozenset({"Bash", "PowerShell"})
+
 #: Every built-in tool that can change a file, and the single name they are
 #: all matched under.
 #:
@@ -547,6 +556,15 @@ def builtin_deny_rules(project_dir: Optional[str] = None) -> list[Rule]:
 #: Shells whose `-c` argument is a whole command line run in their place.
 _SHELL_C_PROGRAMS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 
+#: A short-flag cluster ending in `c`, bounded to 3 characters after the
+#: dash: `-c` itself, or a bundled login/interactive/etc. form like `-lc`,
+#: `-xc`, `-ilc` (DG-601 B2: `bash -lc "..."` silently kept its whole text
+#: unread, because the old check only ever looked for the exact token `-c`).
+#: The length cap keeps this from reading an unrelated long-ish cluster that
+#: merely happens to end in `c` (`-exec`, 4 letters past the dash) as if it
+#: took a value the way `-c` does.
+_SHELL_C_CLUSTER: Final = re.compile(r"^-[A-Za-z]{0,2}c$")
+
 #: Ceiling on unwrap steps, so a pathological command cannot stall the hook.
 _MAX_UNWRAP_STEPS: Final = 32
 
@@ -555,8 +573,11 @@ _MAX_UNWRAP_STEPS: Final = 32
 #: options: `env op read ...` is `op read ...`. Re-review of PR #252.
 _PREFIX_PROGRAMS: Final = frozenset({"env", "exec", "command", "nohup"})
 
-#: `env` options that consume the next token as their value.
-_ENV_OPTIONS_WITH_VALUE: Final = frozenset({"-u", "--unset", "-C", "--chdir", "-S"})
+#: `env` options that consume the next token as their value. Public: shared
+#: with :mod:`core.hook_fences`' own prefix walker (DG-601 B8), so `env -u
+#: FOO SKIP=ruff git commit` does not read `FOO` as the command name there
+#: either.
+ENV_OPTIONS_WITH_VALUE: Final = frozenset({"-u", "--unset", "-C", "--chdir", "-S"})
 
 _ASSIGNMENT: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -577,8 +598,18 @@ def _strip_prefixes(tokens: list[str]) -> list[str]:
             break
         i += 1
         while i < len(tokens) and tokens[i].startswith("-"):
-            i += 2 if tokens[i] in _ENV_OPTIONS_WITH_VALUE else 1
+            i += 2 if tokens[i] in ENV_OPTIONS_WITH_VALUE else 1
     return tokens[i:]
+
+
+def _shell_dash_c_index(tokens: list[str]) -> Optional[int]:
+    """The index of a ``-c`` (or a bundled short-flag cluster ending in it,
+    ``-lc``, ``-xc``) in *tokens*, past the program name itself -- or
+    ``None`` when there is none."""
+    for i, token in enumerate(tokens[1:], start=1):
+        if _SHELL_C_CLUSTER.match(token):
+            return i
+    return None
 
 
 def _inner_commands(tokens: list[str]) -> list[str]:
@@ -602,10 +633,10 @@ def _inner_commands(tokens: list[str]) -> list[str]:
             for i, token in enumerate(stripped)
             if token == "--" and i + 1 < len(stripped)
         )
-    elif program in _SHELL_C_PROGRAMS and "-c" in stripped:
-        index = stripped.index("-c") + 1
-        if index < len(stripped):
-            found.append(stripped[index])
+    elif program in _SHELL_C_PROGRAMS:
+        index = _shell_dash_c_index(stripped)
+        if index is not None and index + 1 < len(stripped):
+            found.append(stripped[index + 1])
     return found
 
 
@@ -641,7 +672,7 @@ def is_denied_by_builtin_floor(
     rules = builtin_deny_rules(project_dir)
     if is_denied(tool_name, tool_input, rules):
         return True
-    if canonical_tool(tool_name) != "Bash":
+    if tool_name not in SHELL_TOOLS:
         return False
     return any(
         is_denied("Bash", {"command": inner}, rules)
@@ -650,8 +681,11 @@ def is_denied_by_builtin_floor(
 
 
 def _segments(tool_name: str, tool_input: dict[str, Any]) -> list[dict[str, Any]]:
-    """One pseudo-call per command a Bash invocation will actually run."""
-    if tool_name != "Bash":
+    """One pseudo-call per command a Bash/PowerShell invocation will
+    actually run (DG-601: ``PowerShell`` reads its command from the same
+    ``command`` key ``Bash`` does, and its text is split on the same
+    operators for this purpose -- see :data:`SHELL_TOOLS`)."""
+    if tool_name not in SHELL_TOOLS:
         return [tool_input]
     parts = split_command(str(tool_input.get("command", "")))
     if not parts:
@@ -662,10 +696,24 @@ def _segments(tool_name: str, tool_input: dict[str, Any]) -> list[dict[str, Any]
 def is_denied(
     tool_name: str, tool_input: dict[str, Any], rules: Sequence[Rule]
 ) -> bool:
-    """True when *any* part of this call matches *any* deny rule."""
+    """True when *any* part of this call matches *any* deny rule.
+
+    DG-601: a rule written as ``Bash(op read:*)`` is matched against a
+    ``PowerShell`` call too -- both are in :data:`SHELL_TOOLS`, and a deny
+    rule is greedy by design (the module docstring). This only *adds* a
+    match the plain ``tool_name`` comparison alone would have missed; it
+    never removes one, so a rule written specifically for ``PowerShell``
+    (should one ever exist) still matches exactly as before. ``is_allowed``
+    is deliberately not changed the same way: widening what an allow rule
+    covers is the one direction this module must never take on its own.
+    """
+    names = {tool_name}
+    if tool_name in SHELL_TOOLS:
+        names.add("Bash")
     return any(
-        rule.matches(tool_name, segment, strict=False)
+        rule.matches(name, segment, strict=False)
         for segment in _segments(tool_name, tool_input)
+        for name in names
         for rule in rules
     )
 

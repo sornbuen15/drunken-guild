@@ -12,7 +12,7 @@ may do; silence from a fence is not permission.
 | Secret floor | secrets (`.env*`, `~/.drunken`, age keys, `op read`, `op item get`) are not read or written | `drunken-hook`, built in (DG-577) | the Boss handles the secret |
 | Settings deny | the project's own deny list: force push, hard reset, `git clean -fd`, `rm -rf`, release CI, secret tooling | `drunken-hook` reading `.claude/settings.json` | the Boss runs it |
 | Unreadable call | a call with no command or path is not waved through | `drunken-hook` (DG-321) | resend the call with its command or path |
-| Hook bypass | git hooks are not skipped or disabled | `drunken-hook` (DG-465) | the Boss runs it |
+| Hook bypass | git hooks are not skipped or disabled, from the `Bash` tool or the `PowerShell` one, typed directly or hidden behind a wrapper | `drunken-hook` (DG-465, widened to `PowerShell` and wrappers by DG-601) | the Boss runs it |
 | Guild files | installed guild skills and agents are not edited in place | `drunken-hook` (DG-578) | change the guild repository and reinstall |
 | Agent merge | agents do not merge a pull request or push to `main`, `master` or `develop` | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | the Boss merges or pushes |
 | Python on stdin | Python does not read its program from stdin (`python -`, a heredoc, a pipe) | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | write the code to a file; the Boss allows stdin |
@@ -68,7 +68,30 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   its text, and a heredoc piped into a shell, `eval`ed or sourced is still read. Five rounds of
   adversarial review drove this; the first found that a quoted `<<EOF` decoy hid any command from
   the fences merged in DG-588, which this change closes. `eval "<command>"` and `$'…'` quoting are
-  not read by this fence (neither was before DG-598).
+  now read too (DG-601, below) -- neither was before that.
+- **DG-601 (2026-12-15): the floor now reads the `PowerShell` tool and a wrapped command the same
+  way it already read `Bash`.** An independent audit of develop at `8766c27` found the project deny
+  list, the built-in secret floor and the hook-bypass fence each compared the tool name to the
+  literal string `"Bash"`, so the identical call through the `PowerShell` tool read as silence; a
+  Bash call hidden behind `eval`, `xargs`, `bash -c`/`-lc`, `sh -c`, `zsh -c`, `cmd /c`,
+  `powershell -Command`, a pipe into a bare shell or into `xargs`, or `$'...'` ANSI-C quoting was
+  never unwrapped before the `--no-verify`/`SKIP=`/`pre-commit uninstall`/`core.hooksPath` checks
+  ran over it; `GIT_CONFIG_KEY_<n>=core.hooksPath`, `GIT_CONFIG_GLOBAL=`, a bypass alias
+  (`git config alias.ci 'commit --no-verify'`, `git -c alias.ci=... ci`), an assignment carried
+  past `env`/`uv run`/`export`/`declare -x`/`typeset -x`/`set -a`, `pre-commit uninstall` hidden by
+  quoting or a backslash-split word, and `git pull --no-verify` were not read at all. All of these
+  are fixed and tested (`tests/test_dg601_floor_powershell_and_wrappers.py`); not re-measured
+  against recorded sessions -- this worktree has none to replay, so the false-denial table above
+  still reflects DG-598's measurement, not this change.
+- **Known limits DG-601 leaves standing, each a later ticket's scope:** the force-push/hard-reset/
+  `rm -rf`/merge shapes read by this floor still come from the project's own `.claude/settings.json`
+  deny list, not a hardcoded fence the way `--no-verify` is (DG-602); a config file edited directly
+  and a heredoc feeding a wrapper are not unwrapped the same way a `-c`/`-Command` argument is
+  (DG-603); the globs and false positives measured for `Bash` are not re-measured for `PowerShell`
+  or for a wrapped command (DG-604); an alias or a script defined *elsewhere* (a shell rc file, a
+  committed `Makefile`, a `.gitconfig` this repository does not track) is never read, only one
+  spelled out in the command line itself; `core.hooksPath` read through `$env:` indirection or a
+  PowerShell profile is not read either.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
