@@ -96,8 +96,7 @@ explicit migration, never an automatic cleanup.
 Six things are unrecoverable if you get them wrong, so they are named here as pointers:
 
 - **An agent may open a pull request into `develop`, and into `main` for a release after telling
-  the Boss first; it never pushes to or merges into either branch.** A human reviews and merges; a
-  release merges `develop` into `main` with a merge commit, the version bump landing on `develop` first.
+  the Boss first; it never pushes to or merges into either branch.** A human reviews and merges; a release merges `develop` into `main` with a merge commit, the version bump landing on `develop` first.
 - Do not commit, push, or open a pull request unless the user or repository workflow authorizes it.
 - **An agent commit passes `--author`** — `Claude Code <claude@drunken.local>`, or
   `<Agent> <agent@drunken.local>` for any other (DG-293), local-only addresses that resolve
@@ -162,8 +161,7 @@ CI configuration uses `env://` or `file://...#key` references; credentials and
 - **An agent deletes only what it created, and never by recursive force**: worktrees, branches,
   processes and scratch files go once merged or closed (principle 7 in the Principles section).
   Retired repository files still move to `_not_used/` (not committed, DG-291) with a note of why
-  and what replaced them, recorded in `RETIRED.md` in the same change. Anything else, and any
-  recursive force-delete, is a **list handed to the Boss to run** — an authorisation recorded in an earlier session is not permission to delete today.
+  and what replaced them, recorded in `RETIRED.md` in the same change. Anything else, and any recursive force-delete, is a **list handed to the Boss to run** — an authorisation recorded in an earlier session is not permission to delete today.
 - **An agent does not install and does not deploy** — not the install scripts, not
   `uv tool install`, not a copy into an agent's own config directory. Say what to run and hand it
   over; merging is not deploying, and `drunken-doctor` reports the gap.
