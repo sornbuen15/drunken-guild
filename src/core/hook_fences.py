@@ -103,9 +103,9 @@ def _walk_prefixes(words: list[str]) -> tuple[list[str], int]:
     past along the way.
 
     Split out of :func:`_strip_prefixes` so :func:`leading_assignments`
-    (DG-601 B8) can read the very same walk and collect what it finds,
-    rather than a second copy of this loop deciding on its own what counts
-    as a prefix -- :data:`core.permission_rules.ENV_OPTIONS_WITH_VALUE` is
+    can read the very same walk and collect what it finds, rather than a
+    second copy of this loop deciding on its own what counts as a prefix
+    -- :data:`core.permission_rules.ENV_OPTIONS_WITH_VALUE` is
     threaded through here too, so ``env``'s own ``-u``/``--chdir``/etc. are
     skipped with their value rather than read as the next word in line
     (``env -u FOO SKIP=ruff git commit`` used to hand ``FOO`` to the caller
@@ -143,10 +143,10 @@ def _strip_prefixes(words: list[str]) -> list[str]:
 def leading_assignments(words: list[str]) -> list[str]:
     """Every ``NAME=value`` token *words* assigns before the command it
     runs, walked past a prefix program exactly the way :func:`_strip_prefixes`
-    is (DG-601 B8): ``env -u FOO SKIP=ruff git commit`` and ``uv run env
-    SKIP=ruff git commit`` both carry their assignment past the prefix
-    programs in front of it this way, the same as a bare ``SKIP=ruff git
-    commit`` with no prefix at all.
+    is: ``env -u FOO SKIP=ruff git commit`` and ``uv run env SKIP=ruff git
+    commit`` both carry their assignment past the prefix programs in front
+    of it this way, the same as a bare ``SKIP=ruff git commit`` with no
+    prefix at all.
     """
     assignments, _i = _walk_prefixes(words)
     return assignments
@@ -324,8 +324,8 @@ def _here_string_text_removed(command: str) -> str:
 
 
 #: ANSI-C quoting: ``$'...'``, backslash escapes included (``\n``, ``\t``,
-#: ``\xHH``, ...). DG-601 B2: a plain text scan never reads ``$'--no-verify'``
-#: as the argument ``--no-verify`` -- the leading ``$`` is not an ordinary
+#: ``\xHH``, ...). A plain text scan never reads ``$'--no-verify'`` as the
+#: argument ``--no-verify`` -- the leading ``$`` is not an ordinary
 #: character the way it is outside this quoting, it is dropped once the
 #: quote is resolved, and a naive tokeniser that does not know that reads
 #: the `$` and the quoted text as two pieces of one broken token instead.
@@ -366,25 +366,22 @@ def decode_ansi_c_quotes(command: str) -> str:
     decoded text is doubled/escaped first, so it still reads as inert
     literal text once re-quoted, not as this tokeniser's own escape syntax.
 
-    DG-601 adversarial review (R1): the first version was a bare regex that
-    matched ``$'...'`` anywhere in the raw text, with no regard for whether
-    it was already inside an ordinary ``'...'``/``"..."`` quote --
-    ``git commit -m 'price in $' --no-verify -m "it's"`` has a ``'`` right
-    after the ``$`` that is the *closing* quote of ``'price in $'``, not the
-    start of ANSI-C quoting, and the old regex swallowed everything up to
-    the next unrelated ``'`` it could find (the apostrophe inside the later
-    ``"it's"``), hiding the real ``--no-verify`` inside the inert text it
-    produced -- a fence weakening a sequence of harmless-looking quotes
-    could only have found by accident. This walks the string tracking which
-    quote, if any, is open, the same shape
+    Only a ``$'`` reached with no quote currently open starts ANSI-C
+    quoting. ``git commit -m 'price in $' --no-verify -m "it's"`` has a
+    ``'`` right after the ``$`` that is the *closing* quote of
+    ``'price in $'``, not the start of a new one; reading it as an opening
+    quote anyway would swallow every character up to the next unrelated
+    ``'`` (the apostrophe inside the later ``"it's"``), hiding the real
+    ``--no-verify`` inside the inert text that produces. This walks the
+    string tracking which quote, if any, is open, the same shape
     :func:`core.permission_rules.segments_with_leading_operator` already
     tracks, and only reads ``$'`` as ANSI-C quoting where no quote is open
     at that position -- exactly where a real shell would read one. Public:
     :func:`core.hook._bypasses_hook_floor` and this module's own
     :func:`_segments`/:func:`inner_lines` run it, each checking the raw
-    text and this decoded form *both* and denying if either does (R1/R2):
-    a decode this function does not yet model is a no-op, never a reason to
-    stop reading what was actually typed.
+    text and this decoded form *both* and denying if either does: a decode
+    this function does not yet model is a no-op, never a reason to stop
+    reading what was actually typed.
     """
     out: list[str] = []
     i = 0
@@ -445,8 +442,9 @@ def _decode_at_unquoted_position(
 #: ``NAME=value`` (no ``export``) is -- so it is rewritten to ``export
 #: NAME=value`` here, which lets the floor's existing bash-oriented
 #: export-tracking (:mod:`core.hook`) pick it up the same way it already
-#: reads a real ``export`` (DG-601 B1: ``$env:SKIP='ruff'; git commit -m x``
-#: used to read as a Bash tool call with no ``export`` anywhere in it).
+#: reads a real ``export``: ``$env:SKIP='ruff'; git commit -m x`` carries a
+#: process-wide assignment just as much as a bash ``export`` does, and must
+#: be tracked the same way.
 _POWERSHELL_ENV_ASSIGN: Final = re.compile(
     r"\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*", re.IGNORECASE
 )
@@ -478,10 +476,10 @@ def without_heredoc_bodies(command: str, *, powershell: bool = False) -> str:
 
 
 #: Bare shells whose stdin becomes the commands they run when nothing on
-#: their own command line already supplied one (DG-601 B2): ``bash <<<
-#: '...'`` (a here-string) and ``echo '...' | bash`` (a pipe) both hand
-#: *text*, not an argument, to one of these -- unlike ``bash -c '...'``,
-#: already unwrapped by :func:`core.permission_rules.wrapped_commands`.
+#: their own command line already supplied one. ``bash <<< '...'`` (a
+#: here-string) and ``echo '...' | bash`` (a pipe) both hand *text*, not an
+#: argument, to one of these -- unlike ``bash -c '...'``, already unwrapped
+#: by :func:`core.permission_rules.wrapped_commands`.
 _BARE_SHELL_PROGRAMS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 
 #: A POSIX here-string operator (``<<<``) and whatever follows it on the
@@ -506,8 +504,8 @@ def _producer_text(words: list[str]) -> str | None:
     """The literal text *words* writes to its own stdout, when *words* is
     ``echo`` or ``printf`` -- the two ways a bypass is typically piped into
     a bare shell or ``xargs`` (``echo '...' | bash``, ``echo --no-verify |
-    xargs git commit -m x``, DG-601 B2). ``None`` for anything else: a
-    pipe's left side is otherwise left unread, same as before this fix."""
+    xargs git commit -m x``). ``None`` for anything else: a pipe's left
+    side is otherwise left unread."""
     program = _program(words[0])
     if program not in ("echo", "printf"):
         return None
@@ -518,9 +516,9 @@ def _producer_text(words: list[str]) -> str | None:
 def _xargs_command(words: list[str], operand: str | None) -> str | None:
     """The command ``xargs`` (``words``) runs, *operand* -- text piped or
     here-string'd into it -- appended as the trailing argument xargs would
-    itself append from stdin by default (DG-601 B2: ``echo --no-verify |
-    xargs git commit -m x`` never read as ``git commit -m x --no-verify``
-    before this, because the piped text was not read at all)."""
+    itself append from stdin by default: ``echo --no-verify | xargs git
+    commit -m x`` runs as ``git commit -m x --no-verify``, so the piped
+    text has to be read as part of the command, not ignored."""
     rest = words[1:]
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
@@ -561,11 +559,10 @@ def _scan_variant(
     side, every distinct *line* this walk looked at (the top-level text and
     each wrapper's own inner body, unflattened): one entry per line, not
     per segment, for a caller that needs to re-run a check with state that
-    cannot be carried across a flat per-segment scan (DG-601 B7; see
-    :func:`inner_lines`). *command* is read exactly as given -- no ANSI-C
-    decoding here; that is :func:`_segments`/:func:`inner_lines`'s own job,
-    so this is the one place the raw and the decoded text run the *same*
-    walk (DG-601 adversarial review R1/R2)."""
+    cannot be carried across a flat per-segment scan (see :func:`inner_
+    lines`). *command* is read exactly as given -- no ANSI-C decoding here;
+    that is :func:`_segments`/:func:`inner_lines`'s own job, so this is the
+    one place the raw and the decoded text run the *same* walk."""
     pending = [without_heredoc_bodies(command, powershell=powershell)]
     found: list[tuple[str, str, list[str]]] = []
     lines: list[str] = []
@@ -595,10 +592,10 @@ def _scan_variant(
 def _variants(command: str, powershell: bool) -> list[str]:
     """*command*, and -- for a bash-family tool only -- the same text with
     its *unquoted* ``$'...'`` ANSI-C quoting also decoded, when decoding
-    changes anything at all (DG-601 adversarial review R1/R2): PowerShell
-    has no such quoting (``$'`` means nothing there, so it is never
-    decoded for one), and a bash command with no ``$'`` in it decodes to
-    itself. Both :func:`_segments` and :func:`inner_lines` scan every
+    changes anything at all: PowerShell has no such quoting (``$'`` means
+    nothing there, so it is never decoded for one), and a bash command with
+    no ``$'`` in it decodes to itself. Both :func:`_segments` and
+    :func:`inner_lines` scan every
     variant this returns and union what they find, rather than only the
     decoded text -- a decode :func:`decode_ansi_c_quotes` does not yet
     model for some input is then a no-op, never a reason for every check
@@ -614,9 +611,8 @@ def _segments(
 ) -> list[tuple[str, str, list[str]]]:
     """``(operator, segment, words)`` for every command *command* runs, the
     ones inside a wrapper included, heredoc text left out, ANSI-C quoting
-    (``$'...'``, DG-601 B2) decoded -- the raw text scanned too, unioned
-    with the decoded one (DG-601 adversarial review R1/R2; see
-    :func:`_variants`)."""
+    (``$'...'``) decoded -- the raw text scanned too, unioned with the
+    decoded one (see :func:`_variants`)."""
     found: list[tuple[str, str, list[str]]] = []
     for variant in _variants(command, powershell):
         variant_found, _lines = _scan_variant(variant, powershell)
@@ -628,10 +624,10 @@ def segments(
     command: str, powershell: bool = False
 ) -> list[tuple[str, str, list[str]]]:
     """Public wrapper around :func:`_segments`, for :mod:`core.hook`'s own
-    DG-601 B2 pass over every command a wrapper might be hiding -- the
-    other two public functions of this module (:func:`merges_or_pushes_
-    protected`, :func:`feeds_interpreter_stdin`) already read the same
-    scan; this is the one place a caller outside this module gets it too.
+    pass over every command a wrapper might be hiding -- the other two
+    public functions of this module (:func:`merges_or_pushes_protected`,
+    :func:`feeds_interpreter_stdin`) already read the same scan; this is
+    the one place a caller outside this module gets it too.
     """
     return _segments(command, powershell)
 
@@ -639,11 +635,11 @@ def segments(
 def inner_lines(command: str, powershell: bool = False) -> list[str]:
     """Every distinct command line a wrapper (or the top level) runs for
     *command* -- the top-level text and each wrapper's own inner body, on
-    its own, unflattened to segments -- raw and ANSI-C-decoded both (DG-601
-    adversarial review R1/R2; see :func:`_variants`).
+    its own, unflattened to segments -- raw and ANSI-C-decoded both (see
+    :func:`_variants`).
 
-    For a caller (:mod:`core.hook`'s DG-601 B7 fix) that needs to re-run a
-    *stateful*, cross-segment check -- export/``declare -x``/``set -a``
+    For a caller in :mod:`core.hook` that needs to re-run a *stateful*,
+    cross-segment check -- export/``declare -x``/``set -a``
     tracking -- on each line a wrapper hides, not only the flat per-segment
     scan :func:`_segments` already gives every caller: that state cannot be
     carried across lines a flat ``(operator, segment, words)`` list has
@@ -723,9 +719,9 @@ def _merges_pull_request(words: list[str]) -> bool:
 #: Tools whose ``command`` is a shell command line these fences read. The one
 #: definition is :data:`core.permission_rules.SHELL_TOOLS`; kept importable
 #: from here too since :mod:`core.hook` already reads it as
-#: ``hook_fences.SHELL_TOOLS`` (DG-601: two separately-maintained copies of
-#: "which tools carry a shell command" is exactly the kind of drift DG-481
-#: warned about for the hooks-dir pattern).
+#: ``hook_fences.SHELL_TOOLS``. Two separately-maintained copies of "which
+#: tools carry a shell command" would drift apart the moment a new shell
+#: tool is added to only one of them.
 SHELL_TOOLS: Final = pr.SHELL_TOOLS
 
 

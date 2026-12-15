@@ -1,44 +1,38 @@
 # mypy: ignore-errors
-"""DG-601, round 2: an independent adversarial review of PR 274 (head
-``fe969e2``) ran ``hook.decide()`` over roughly 540 inputs against the PR
-head and the pre-DG-601 baseline (8766c27) and found that one of round 1's
-own fixes was itself a regression, plus five further bypasses and five
-implementation branches the round-1 test suite exercised but did not
-actually pin down (a mutation could remove each one and every test still
-passed).
+"""Input shapes a hook-bypass check must still read correctly once a
+wrapper, an unusual quoting style, or an alias stands between the literal
+text typed and the command that actually runs.
 
-- R1/R2: ``decode_ansi_c_quotes`` matched ``$'...'`` anywhere in the raw
-  text with no regard for whether it was already inside an ordinary
-  ``'...'``/``"..."`` quote -- ``git commit -m 'price in $' --no-verify``
+- ANSI-C quoting that is itself inside an ordinary quote must not be read
+  as if it opened a *new* quote: ``git commit -m 'price in $' --no-verify``
   has a ``'`` right after the ``$`` that is the *closing* quote of
-  ``'price in $'``, not the start of ANSI-C quoting, and the old regex
-  swallowed real command text looking for the next unrelated ``'`` it
-  could find, hiding a real ``--no-verify``/``SKIP=``/``pre-commit
-  uninstall``/merge/push/stdin-redirect behind inert decoded text --
-  several inputs the pre-DG-601 baseline correctly denied went silent
-  because of a fix meant to deny more, not less.
-- B1: ``git commit -nm'wip 1'`` and its kin read as one glued token,
-  ``-nmwip 1``, once tokenised -- not all letters, so the old
-  all-letters-cluster check never matched it at all.
-- B3: ``git.exe``, ``/usr/bin/git``, a quoted full path, and PowerShell's
+  ``'price in $'``, not the start of ANSI-C quoting, and reading it as an
+  opening quote swallows real command text looking for the next unrelated
+  ``'``, hiding a real ``--no-verify``/``SKIP=``/``pre-commit
+  uninstall``/merge/push/stdin-redirect behind inert decoded text.
+- ``git commit -nm'wip 1'`` and its kin read as one glued token,
+  ``-nmwip 1``, once tokenised -- not all letters, so a short-flag check
+  that only matches a cluster made entirely of letters never matches it.
+- ``git.exe``, ``/usr/bin/git``, a quoted full path, and PowerShell's
   ``& git.exe ...`` all name the real ``git`` binary, but none of them are
   the literal token ``git``.
-- B4: ``--config-env``/``--attr-source`` take a separate value the same
-  way ``-c``/``--git-dir`` already did, and without them in the same set
-  the subcommand walk mis-reads their value as the subcommand itself.
-- B5: ``git ci --no-verify``, where ``alias.ci = commit``, skips a hook
-  exactly like the real spelling once it expands, and the floor had no
-  notion of "a subcommand this is not git's own" to be suspicious of.
-- B7: ``export``/a bare ``export NAME``/brace-group/``if``-``then`` syntax
+- ``--config-env``/``--attr-source`` take a separate value the same way
+  ``-c``/``--git-dir`` already did, and without them in the same set the
+  subcommand walk mis-reads their value as the subcommand itself.
+- ``git ci --no-verify``, where ``alias.ci = commit``, skips a hook
+  exactly like the real spelling once it expands, so a subcommand this
+  floor does not recognise as git's own needs to be read with the same
+  suspicion.
+- ``export``/a bare ``export NAME``/brace-group/``if``-``then`` syntax
   inside a wrapper's own inner body (``bash -c 'export SKIP=ruff; git
-  commit -m x'``) was read one flat segment at a time, with none of the
-  cross-segment export-tracking state the same shapes already get at the
-  top level.
+  commit -m x'``) needs the same cross-segment export-tracking state the
+  same shapes already get at the top level, not a flat, one-segment-at-a-
+  time read.
 
-Each mutation below is recorded as a comment next to the test it is meant
-to catch; the red-then-green proof is run by hand (temporarily restoring
-the mutation, confirming the test fails, then reverting) rather than
-executed inside the suite itself.
+Each mutation test below removes one piece of the implementation it
+targets in its own name and docstring; the red-then-green proof (breaking
+that piece, confirming the test fails, then restoring it) is run by hand
+rather than executed inside the suite itself.
 """
 
 import pytest
@@ -152,9 +146,9 @@ def test_b1_short_cluster_denies_no_verify_letter_by_letter(command: str) -> Non
     assert decision.reason == hook.HOOK_FLOOR_BYPASS
 
 
-# Mutation M1 (DG-601 adversarial review): "stop reading -n in an alias
-# body" -- removing the bare-`-n`-after-`commit` branch inside
-# ``_alias_value_skips_hooks`` must turn this red.
+# Removing the bare-`-n`-after-`commit` branch inside
+# ``_alias_value_skips_hooks`` (which reads `-n` bundled into an alias
+# body such as `'commit -n'`) must turn this red.
 def test_mutation_m1_bare_dash_n_in_an_alias_body_is_denied() -> None:
     decision = _decide("git config alias.ci 'commit -n'")
     assert decision.permission == "deny"
@@ -217,9 +211,9 @@ def test_b5_alias_invocation_with_no_verify_is_denied(command: str) -> None:
     assert decision.reason == hook.HOOK_FLOOR_BYPASS
 
 
-# Mutation M2 (DG-601 adversarial review): "drop the glued -calias.x= form"
-# -- removing the ``tok.startswith("-c") and len(tok) > 2`` branch inside
-# ``_dash_c_alias_assignment`` must turn this red.
+# Removing the ``tok.startswith("-c") and len(tok) > 2`` branch inside
+# ``_dash_c_alias_assignment`` (which reads the glued form `-calias.x=...`,
+# not only the two-word `-c alias.x=...`) must turn this red.
 def test_mutation_m2_glued_dash_c_alias_assignment_is_denied() -> None:
     decision = _decide("git -calias.ci='commit --no-verify' ci -m x")
     assert decision.permission == "deny"
@@ -252,9 +246,9 @@ def test_b7_export_tracking_runs_on_every_wrapped_inner_line(command: str) -> No
     assert decision.reason == hook.HOOK_FLOOR_BYPASS
 
 
-# Mutation M4 (DG-601 adversarial review): "GIT_CONFIG_KEY: only index 0"
-# -- narrowing ``_GIT_CONFIG_ENV_KEY`` to match only ``GIT_CONFIG_KEY_0``
-# must turn this red: index 1 must deny exactly the same way.
+# Narrowing ``_GIT_CONFIG_ENV_KEY`` to match only ``GIT_CONFIG_KEY_0`` must
+# turn this red: git accepts any index, so index 1 must deny exactly the
+# same way as index 0 does.
 def test_mutation_m4_git_config_key_any_index_denies() -> None:
     command = (
         "export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name "
@@ -266,8 +260,7 @@ def test_mutation_m4_git_config_key_any_index_denies() -> None:
     assert decision.reason == hook.HOOK_FLOOR_BYPASS
 
 
-# Mutation M5 (DG-601 adversarial review): "declare without -x treated as
-# export (FP)" -- dropping the ``-x``-cluster gate inside
+# Dropping the ``-x``-cluster gate inside
 # ``_segment_exported_assignments`` must turn this red: a plain
 # ``declare SKIP=ruff`` (no ``-x``) is a local variable, never exported,
 # and must stay allowed.
@@ -275,9 +268,9 @@ def test_mutation_m5_declare_without_dash_x_stays_allowed() -> None:
     assert _decide("declare SKIP=ruff; git commit -m x").permission is None
 
 
-# Mutation M3 (DG-601 adversarial review): "pipe producer: echo only, not
-# printf" -- narrowing ``_producer_text`` to ``("echo",)`` must turn this
-# red.
+# Narrowing ``_producer_text`` to ``("echo",)`` must turn this red:
+# ``printf`` pipes its formatted text into the next command exactly the
+# way ``echo`` does, and must be read as a pipe producer too.
 def test_mutation_m3_printf_is_read_as_a_pipe_producer() -> None:
     decision = _decide("printf '%s\\n' --no-verify | xargs git commit -m x")
     assert decision.permission == "deny"
@@ -302,12 +295,12 @@ def test_mutation_b7_inner_lines_surfaces_the_wrapped_body() -> None:
     assert any("export SKIP=ruff" in line for line in lines)
 
 
-# --- Must stay allowed: the reviewer's own legitimate-command corpus (113
-# inputs: 92 Bash, 21 PowerShell) stays silent except the one pre-existing,
-# out-of-scope false positive this PR does not touch (DG-604):
-# ``git log -S 'core.hooksPath' --oneline`` was denied before DG-601 and
-# stays denied now -- a textual `core.hooksPath` match inside a `git log
-# -S` search string, not a real config write. ------------------------------
+# --- Must stay allowed: a corpus of ordinary, legitimate commands (113
+# inputs: 92 Bash, 21 PowerShell) stays silent except one pre-existing
+# false positive this fence already had and this change does not touch:
+# ``git log -S 'core.hooksPath' --oneline`` is denied -- a textual
+# `core.hooksPath` match inside a `git log -S` search string, not a real
+# config write. --------------------------------------------------------
 
 LEGIT_BASH = [
     'git commit -m "docs: explain --no-verify"',
@@ -329,7 +322,7 @@ LEGIT_BASH = [
     "git pull --ff-only origin develop",
     "git fetch --all --prune",
     "git push -u origin HEAD",
-    "git push origin fix/DG-601-x",
+    "git push origin fix/sample-branch",
     "git config user.name",
     "git config user.name 'Claude Code'",
     "git config --get core.hooksPath",
@@ -391,7 +384,7 @@ LEGIT_BASH = [
     "echo 'cost $' && git status",
     "git log --grep='SKIP=ruff'",
     "git log -S 'core.hooksPath' --oneline",
-    "git commit -m 'x' --trailer 'Refs: DG-601'",
+    "git commit -m 'x' --trailer 'Refs: sample-123'",
     "git commit --no-edit --amend",
     "git config --global alias.ci commit",
     "git ci -m x",
@@ -428,17 +421,17 @@ LEGIT_POWERSHELL = [
     "git commit -m \"it's `$'quoted'\"",
 ]
 
-#: The one pre-existing, out-of-scope false positive the LEGIT corpus
-#: above still trips -- `git log -S 'core.hooksPath'` was denied before
-#: DG-601 and stays denied now; DG-604 owns false positives in this fence,
-#: not this PR.
+#: The one pre-existing false positive the LEGIT corpus above still
+#: trips -- `git log -S 'core.hooksPath'` reads as a `core.hooksPath`
+#: config write even though it is only a `git log` search string; fixing
+#: that false positive is a separate change from this one.
 _KNOWN_FALSE_POSITIVE = "git log -S 'core.hooksPath' --oneline"
 
 
 @pytest.mark.parametrize("command", LEGIT_BASH)
 def test_legitimate_bash_corpus_stays_silent(command: str) -> None:
     if command == _KNOWN_FALSE_POSITIVE:
-        pytest.skip("pre-existing, out-of-scope false positive (DG-604)")
+        pytest.skip("pre-existing false positive, not this change's to fix")
     assert _decide(command).permission is None, command
 
 
@@ -448,9 +441,9 @@ def test_legitimate_powershell_corpus_stays_silent(command: str) -> None:
 
 
 def test_legitimate_corpus_keeps_the_112_of_113_property() -> None:
-    """Exactly one of the reviewer's 113 legitimate inputs is denied -- the
-    pre-existing false positive above -- and it was denied before DG-601
-    too, so this PR's fixes did not add a second one."""
+    """Exactly one of the 113 legitimate inputs is denied -- the
+    pre-existing false positive above -- so none of this change's fixes
+    added a second one."""
     all_legit = [("Bash", c) for c in LEGIT_BASH] + [
         ("PowerShell", c) for c in LEGIT_POWERSHELL
     ]
@@ -460,17 +453,15 @@ def test_legitimate_corpus_keeps_the_112_of_113_property() -> None:
     assert denied == [("Bash", _KNOWN_FALSE_POSITIVE)]
 
 
-# --- Must still deny: every input the pre-DG-601 baseline (8766c27) denied,
-# embedded directly from the reviewer's own captured run (rev274's
-# audit_out.txt/attack_out.txt against the old tree) rather than by
-# importing old code, must still deny now -- excluding the handful the
-# ticket explicitly fixed on purpose (R1/R2 above, and the 8 old
-# `pre-commit uninstall`/`SKIP`-substring text-mention false positives,
-# which are deliberately *not* re-denied). --------------------------------
+# --- Must still deny: a wide corpus of inputs that a correct floor denies,
+# embedded directly as literal text rather than by importing any other
+# module's copy of them, so this file pins the expected behaviour on its
+# own -- excluding the inputs the ANSI-C-decode fix above covers
+# separately, and 8 text-only mentions of `pre-commit uninstall`/`SKIP=`
+# (inside a string, a log message, or similar) that are deliberately
+# *not* denied, since they do not run anything. ----------------------------
 
-# 94 entries, base (8766c27) denied, excluding the deliberately fixed WIDEN
-# rows -- generated from rev274/audit_out.txt + attack_out.txt, not by
-# importing old code.
+# 94 entries, every one denied, none of them merely a textual mention.
 MUST_STILL_DENY = [
     ("Bash", "git -C .git/hooks rm x"),
     ("Bash", "git push origin x:develop --no-dry-run"),

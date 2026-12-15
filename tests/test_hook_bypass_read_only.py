@@ -158,10 +158,9 @@ DECOYS_ROUND_2 = [
     "echo ${x/<<EOF/y}\ngit commit --no-verify -m x\nEOF",
     "bash \\\n<<EOF\ngit commit --no-verify -m x\nEOF",
     "cat <<EOF\nno terminator follows\ngit commit --no-verify -m x",
-    # Fixed by DG-601: decoding `$'...'` ANSI-C quoting before any further
-    # scanning (`hook_fences.decode_ansi_c_quotes`) means the escaped quote
-    # inside it is read correctly, rather than being mistaken for the
-    # quote's own end -- which used to swallow the rest of the command,
+    # The escaped quote inside `$'a\'b <<EOF'` must be read as part of the
+    # ANSI-C quote's own body, not as its closing quote -- reading it as
+    # the closing quote instead would swallow the rest of the command,
     # newlines included, into one inert quoted blob.
     "echo $'a\\'b <<EOF'\ngit commit --no-verify -m x\nEOF",
 ]

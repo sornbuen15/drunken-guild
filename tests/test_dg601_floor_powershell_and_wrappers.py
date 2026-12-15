@@ -1,25 +1,24 @@
 # mypy: ignore-errors
-"""DG-601: the PowerShell tool and wrapped commands get the same floor Bash
-already has.
+"""The PowerShell tool and a wrapped command get the same hook-bypass floor
+Bash already has.
 
-An independent read-only audit of develop found three gaps, all reached by
-``hook.decide()`` directly, no settings file or mode involved:
+An independent read-only audit of develop found several gaps, all reached
+by ``hook.decide()`` directly, no settings file or mode involved:
 
-- B1: the project deny list, the built-in secret floor, and the DG-465
-  hook-bypass fence all gated on the tool name ``"Bash"`` exactly, so the
-  same call through the ``PowerShell`` tool read as silence.
-- B2: the hook-bypass fence never unwrapped a wrapper (``eval``, ``xargs``,
-  ``bash -c``/``-lc``, ``sh -c``, ``cmd /c``, ``powershell -Command``, a pipe
-  into a bare shell or ``xargs``) or decoded ``$'...'`` ANSI-C quoting before
-  reading for ``--no-verify``/``SKIP=``/``pre-commit uninstall``/
+- the project deny list, the built-in secret floor, and the hook-bypass
+  fence all gated on the tool name ``"Bash"`` exactly, so the same call
+  through the ``PowerShell`` tool read as silence.
+- the hook-bypass fence never unwrapped a wrapper (``eval``, ``xargs``,
+  ``bash -c``/``-lc``, ``sh -c``, ``cmd /c``, ``powershell -Command``, a
+  pipe into a bare shell or ``xargs``) or decoded ``$'...'`` ANSI-C quoting
+  before reading for ``--no-verify``/``SKIP=``/``pre-commit uninstall``/
   ``core.hooksPath``.
-- B7/B8: ``GIT_CONFIG_*`` env-var config injection, a bypass alias
-  definition, and several shapes of carrying an assignment past ``env``/
-  ``uv run``/``export``/``declare -x``/``typeset -x``/``set -a`` were not
-  read at all.
-- B9: ``pre-commit uninstall`` was matched as raw text, defeated by quoting,
-  a backslash-split word, or an intervening option with its own value.
-- B10: ``git pull --no-verify`` was not on the list of hook-skipping
+- ``GIT_CONFIG_*`` env-var config injection, a bypass alias definition, and
+  several shapes of carrying an assignment past ``env``/``uv run``/
+  ``export``/``declare -x``/``typeset -x``/``set -a`` were not read at all.
+- ``pre-commit uninstall`` was matched as raw text, defeated by quoting, a
+  backslash-split word, or an intervening option with its own value.
+- ``git pull --no-verify`` was not on the list of hook-skipping
   subcommands.
 """
 
@@ -39,8 +38,8 @@ def _decide(
     )
 
 
-# --- B1: the deny list, the secret floor and the hook-bypass fence all read
-# a PowerShell call the same way they already read a Bash one. -------------
+# --- The deny list, the secret floor and the hook-bypass fence all read a
+# PowerShell call the same way they already read a Bash one. --------------
 
 POWERSHELL_FLOOR_AND_FENCE_DENIALS = [
     "git commit --no-verify -m x",
@@ -60,7 +59,7 @@ def test_powershell_tool_gets_the_same_floor_as_bash(command: str) -> None:
 
 
 #: The project deny list (``.claude/settings.json``-shaped rules) is a
-#: separate mechanism from the hardcoded DG-465 fence above -- modelled
+#: separate mechanism from the hardcoded hook-bypass fence above -- modelled
 #: here with its own small rule set rather than depending on this
 #: repository's own settings file, which a later change could edit.
 PROJECT_DENY_RULES = pr.Rules(
