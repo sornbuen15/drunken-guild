@@ -103,7 +103,7 @@ jobs:
       - name: Static security scan
         run: uvx bandit -r src -ll
 
-  # DG-606: the ruleset the owner sets up (see project-gates.md) must require
+  # The ruleset the owner sets up (see project-gates.md) must require
   # this job and only this job. It cannot require `lint`, `types`, `test`,
   # `secrets`, `audit` or `sast` by name and also tolerate a future matrix job
   # here: a matrix job's *skipped* check reports under the literal, unresolved

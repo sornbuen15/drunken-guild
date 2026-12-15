@@ -34,9 +34,9 @@ def test_one_job_per_gate_named_as_the_ruleset_requires() -> None:
 
 
 def test_every_gate_job_is_a_dependency_of_gate() -> None:
-    """DG-606: the ruleset requires only `gate`, so `gate` must stand in for
-    every one of the six jobs above -- a new gate added here with no matching
-    entry in `gate`'s `needs` would be enforced by nothing a ruleset can see."""
+    """The ruleset requires only `gate`, so `gate` must stand in for every one
+    of the six jobs above -- a new job added here with no matching entry in
+    `gate`'s `needs` would be enforced by nothing a ruleset can see."""
     assert set(JOBS[GATE_JOB]["needs"]) == GATES
 
 
@@ -69,7 +69,7 @@ def test_gate_job_covers_every_job_and_cannot_be_skipped() -> None:
 )
 def test_gate_validator_catches_the_mutation_it_exists_to_catch(mutate) -> None:
     """Red-then-green: the validator above must fail on exactly the two
-    mistakes DG-606 names -- a job missing from `needs`, or a missing
+    mistakes parametrized above -- a job missing from `needs`, or a missing
     `if: always()` -- and the unmutated workflow proves it is not just always
     false."""
     mutated = copy.deepcopy(WORKFLOW)
@@ -148,7 +148,7 @@ def test_the_doc_names_every_check_and_the_owner_settings() -> None:
         assert f"`{name}`" in text
     assert "ruleset" in text.lower()
     assert "CODEOWNERS" in text
-    # DG-606: the doc must send the owner to the required-check setting that
-    # actually works -- `gate` -- and say agents do not touch this setting.
+    # The doc must point the owner at the one setting that actually works --
+    # requiring `gate` -- and make clear agents do not touch it themselves.
     assert "gh api" in text
     assert "agents never change" in text.lower()

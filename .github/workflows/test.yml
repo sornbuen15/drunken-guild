@@ -281,7 +281,7 @@ jobs:
       - name: Clean-room verification
         run: ./scripts/verify_clean_install.sh
 
-  # DG-606: a ruleset cannot require `test (py3.12)` / `test (py3.13)` directly.
+  # A ruleset cannot require `test (py3.12)` / `test (py3.13)` directly.
   # On a docs-only change the `test` job's own `if:` skips it, and GitHub then
   # reports the matrix's *skipped* check under the literal, unresolved name
   # `test (py${{ matrix.python-version }})` -- a string a ruleset can never

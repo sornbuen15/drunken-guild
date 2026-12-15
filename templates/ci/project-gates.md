@@ -11,7 +11,7 @@ copies to enforce the workflow's gates on every pull request (DG-569):
 | `secrets` | gitleaks finds a secret in the history |
 | `audit` | `pip-audit --strict` finds a known vulnerability in the locked dependencies |
 | `sast` | bandit finds a medium-or-higher issue |
-| `gate` | any of the six above failed or was cancelled (DG-606) |
+| `gate` | any of the six above failed or was cancelled |
 
 It is written for a Python project managed with uv. Another stack keeps the six job names and swaps
 the commands (for PHP, for example: `phpcs`, `phpstan`, `phpunit --coverage-clover`, `composer

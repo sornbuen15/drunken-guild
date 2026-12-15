@@ -1,5 +1,5 @@
 # mypy: ignore-errors
-"""DG-606. `gate` in `.github/workflows/test.yml` is the one check a ruleset can require.
+"""`gate` in `.github/workflows/test.yml` is the one check a ruleset can require.
 
 A ruleset cannot require `test (py3.12)` / `test (py3.13)`: on a docs-only change that matrix job
 is skipped by its own `if:`, and GitHub reports the skipped check under the literal, unresolved
@@ -78,8 +78,9 @@ def test_gate_job_is_never_itself_skipped_on_linux_with_no_quiet_failure() -> No
     assert not any("|| true" in step.get("run", "") for step in gate["steps"])
 
 
-def test_existing_jobs_are_untouched_by_name() -> None:
-    """DG-606 must not rename or remove a job the rulesets already require."""
+def test_existing_jobs_keep_the_names_a_ruleset_already_requires() -> None:
+    """Renaming or removing one of these would silently stop a ruleset from
+    enforcing anything, since a ruleset matches on the check name alone."""
     assert {
         "changes",
         "test",
@@ -95,7 +96,8 @@ def test_notify_job_is_unchanged_by_gate() -> None:
     assert set(notify["needs"]) == {"changes", "test", "security", "clean-install"}
 
 
-# --- Red-then-green: the validator above must catch exactly the mistakes DG-606 names. ---
+# --- Red-then-green: the validator above must catch a job dropped from `needs` ---
+# --- and a missing `if: always()`, the two mistakes that would make it lie. ---
 
 
 def _mutation_drops_a_needed_job(jobs: dict[str, Any]) -> None:
