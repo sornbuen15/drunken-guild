@@ -805,10 +805,25 @@ def _is_git_token(token: str) -> bool:
 
 #: Single words that hand control straight to the command that follows,
 #: with no argument of their own that a later word could be mistaken for --
-#: ``time``/``nohup``/``sudo``/``command``/``npx``/``uvx`` each just run
-#: whatever comes next.
+#: ``time``/``nohup``/``sudo``/``command``/``npx``/``uvx``/``nice``/``exec``/
+#: ``env``/``builtin``/``eval`` each just run whatever comes next (an
+#: ``env``/``exec`` flag taking its own value, or a leading ``NAME=value``
+#: ``env`` assignment, is read by the very next step of the same walk --
+#: see :func:`_advance_past_one_prefix_layer` -- rather than modelled here).
 _TRANSPARENT_PREFIX_WORDS: Final = frozenset(
-    {"time", "nohup", "sudo", "command", "npx", "uvx"}
+    {
+        "time",
+        "nohup",
+        "sudo",
+        "command",
+        "npx",
+        "uvx",
+        "nice",
+        "exec",
+        "env",
+        "builtin",
+        "eval",
+    }
 )
 
 #: Words that run the rest of the line but first consume one option of
@@ -835,6 +850,8 @@ def _advance_past_one_prefix_layer(tokens: list[str], i: int) -> Optional[int]:
         return None
     token = tokens[i]
     lowered = token.lower()
+    if token in _GROUPING_KEYWORDS:
+        return i + 1
     if _ASSIGNMENT_TOKEN.match(token):
         return i + 1
     if lowered in _TRANSPARENT_PREFIX_WORDS or lowered == "xargs":
@@ -847,6 +864,18 @@ def _advance_past_one_prefix_layer(tokens: list[str], i: int) -> Optional[int]:
     if lowered == "uv" and i + 1 < len(tokens) and tokens[i + 1].lower() == "run":
         return _skip_dash_prefixed(tokens, i + 2)
     return None
+
+
+def _bare_git_word(token: str) -> bool:
+    """Whether *token* is exactly ``git``/``git.exe`` (any case), with no
+    directory part at all. A path argument whose last component merely
+    happens to be spelled that way (``vendor/git``, ``tests/git``,
+    ``~/src/git``) always has a ``/`` or ``\\`` in it and never matches --
+    unlike :func:`_is_git_token`, which strips a directory part off first
+    and would wrongly match such a path too; this is the narrower check a
+    scan that cannot confirm command position is safe to use anywhere."""
+    lowered = token.lower()
+    return lowered in ("git", "git.exe")
 
 
 def _git_token_at(tokens: list[str]) -> Optional[int]:
@@ -870,6 +899,17 @@ def _git_token_at(tokens: list[str]) -> Optional[int]:
     much to model here) -- checked separately: the token right after a
     literal ``-exec``/``-execdir``, wherever one appears, is also a
     candidate.
+
+    A wrapper word this walk does not know by name (``strace``, ``runuser
+    -u u --``, a package runner like ``pipx run``, ...) must not read as "no
+    git here at all" either -- the line could still really invoke git right
+    behind it. Once the bounded walk above stops making progress, this
+    falls back to the one shape that is always safe to find anywhere,
+    wrapper or no wrapper: the bare word ``git``/``git.exe`` itself, with no
+    directory part at all (:func:`_bare_git_word`) -- never a path argument
+    whose last component only happens to be spelled that way, which the
+    basename check above already excludes from command position on
+    purpose.
     """
     i = 0
     while True:
@@ -883,6 +923,9 @@ def _git_token_at(tokens: list[str]) -> Optional[int]:
         if tok in ("-exec", "-execdir") and idx + 1 < len(tokens):
             if _is_git_token(tokens[idx + 1]):
                 return idx + 1
+    for idx, tok in enumerate(tokens):
+        if _bare_git_word(tok):
+            return idx
     return None
 
 
@@ -932,6 +975,63 @@ def _is_no_verify_long_flag(token: str) -> bool:
     return _NO_VERIFY_FULL.startswith(lowered)
 
 
+def _start_process_argument_words(value: str) -> list[str]:
+    """``-ArgumentList``'s own value split into the words it hands to the
+    program it starts -- a comma-separated list of discrete arguments
+    (``'commit','--no-verify'``) and a single space-separated string
+    (``'commit --no-verify'``, passed through for the started program's
+    own command-line parser to split) both."""
+    value = value.strip()
+    if "," in value:
+        parts = [p.strip().strip("'\"") for p in value.split(",")]
+        return [p for p in parts if p]
+    return value.strip("'\"").split()
+
+
+def _start_process_git_tokens(tokens: list[str]) -> Optional[list[str]]:
+    """``git``'s own effective token list for a PowerShell ``Start-Process``/
+    ``saps`` line starting git -- its ``-FilePath``/first positional
+    argument, and whatever ``-ArgumentList``/the next positional argument
+    names, the only parts of such a line actually passed to the program it
+    starts. ``Start-Process``'s *own* other flags (``-NoNewWindow``,
+    ``-Wait``, ...) are never part of that, and must not be read as if they
+    were git's.
+
+    ``None`` when *tokens* is not this shape at all, or does not start
+    git -- the caller falls back to the tokens as given either way.
+    """
+    if not tokens or tokens[0].lower() not in ("start-process", "saps"):
+        return None
+    filepath: Optional[str] = None
+    arglist_value: Optional[str] = None
+    positionals: list[str] = []
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        lowered = tok.lower()
+        if lowered == "-filepath" and i + 1 < len(tokens):
+            filepath = tokens[i + 1]
+            i += 2
+            continue
+        if lowered == "-argumentlist" and i + 1 < len(tokens):
+            arglist_value = tokens[i + 1]
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        positionals.append(tok)
+        i += 1
+    if filepath is None and positionals:
+        filepath, *positionals = positionals
+    if arglist_value is None and positionals:
+        arglist_value = positionals[0]
+    if filepath is None or not _is_git_token(filepath):
+        return None
+    args = _start_process_argument_words(arglist_value) if arglist_value else []
+    return [filepath, *args]
+
+
 def _denies_no_verify(segment: str, powershell: bool = False) -> bool:
     """``--no-verify`` (or its unambiguous prefix) on commit/push/merge/
     rebase/cherry-pick/am/revert, or `-n` -- alone or bundled into a short-
@@ -954,6 +1054,10 @@ def _denies_no_verify(segment: str, powershell: bool = False) -> bool:
     `-m "x -n"` stays an ordinary commit either way.
     """
     tokens = _tokenize_shell_words(segment, powershell)
+    if powershell:
+        narrowed = _start_process_git_tokens(tokens)
+        if narrowed is not None:
+            tokens = narrowed
     subcommand = _git_subcommand(tokens)
     if subcommand is None:
         return False
@@ -1578,7 +1682,9 @@ _SET_ALLEXPORT_OFF: Final = re.compile(
 #: already carries across segments (the module docstring's own note on
 #: `export` outliving the `;` that follows it): a false positive costs a
 #: prompt, a false negative costs the floor.
-_GROUPING_KEYWORDS: Final = frozenset({"{", "(", "then", "do"})
+_GROUPING_KEYWORDS: Final = frozenset(
+    {"{", "(", "then", "do", "!", "else", "elif", "coproc"}
+)
 
 
 def _strip_leading_grouping_keywords(tokens: list[str]) -> list[str]:
@@ -2039,6 +2145,13 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
     ``$'`` means nothing) -- :func:`_command_names_hooks_dir_as_target`,
     the one check here that does not go through either of those, does its
     own raw-and-decoded check instead, below.
+
+    A command nested behind enough wrapper layers to run past
+    :func:`hook_fences.unwrap_budget_exceeded`'s own ceiling is denied
+    outright, checked first: the two checks below only ever see as much of
+    such a command as the ceiling let them unwrap, and a partial read that
+    found nothing denying is not the same thing as a command that denies
+    nothing.
     """
     if tool_name in hook_fences.SHELL_TOOLS:
         powershell = tool_name == "PowerShell"
@@ -2048,6 +2161,8 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
         # DG-598: heredoc text (a commit message, a PR body, a file being
         # written) is data, not a command; a heredoc fed to a shell is kept.
         command = hook_fences.without_heredoc_bodies(raw, powershell=powershell)
+        if hook_fences.unwrap_budget_exceeded(command, powershell):
+            return True
         if _bypasses_hook_floor_via_wrappers(
             command, powershell
         ) or _bypasses_hook_floor_via_inner_lines(command, powershell, cwd):

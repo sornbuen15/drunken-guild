@@ -122,13 +122,15 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
 - **DG-607 (not fixed in DG-601, by design -- a follow-up ticket's scope):** `git commit -F -m
   --no-verify`/`--file`; `git config set alias...`; `bash -c --`, `-euxc`, `env -S`, busybox/fish,
   `powershell -Comm`/a positional script argument/`-EncodedCommand`; PowerShell backtick escapes,
-  `iex`/`Invoke-Expression`, `Set-Item env:`/`New-Item -Path Env:`/`[Environment]::
+  `Set-Item env:`/`New-Item -Path Env:`/`[Environment]::
   SetEnvironmentVariable`, `$env:` read inside a `powershell -Command` argument rather than at the
-  top level, `Start-Process`/`Set-Alias`/`& (gcm git)`; command substitution, a bare shell variable
+  top level, `Set-Alias`/`& (gcm git)`; command substitution, a bare shell variable
   (`$a`), brace expansion, `$"..."` locale quoting; a 200 KB command (~2.3 s) or a 1 MB one (over
   30 s, now slower than before this round, in both old and new) running past a length cap that does
   not exist yet; `include.path`/`HOME`/`XDG_CONFIG_HOME`/`GIT_CONFIG_SYSTEM` indirection, `python -c
-  "import subprocess; ..."`, `cmd /c set SKIP=...`, and `make commit SKIP=ruff`.
+  "import subprocess; ..."`, `cmd /c set SKIP=...`, and `make commit SKIP=ruff`. `iex`/
+  `Invoke-Expression` and `Start-Process` (read, written up as fixed, below) are no longer on this
+  list.
 - **DG-601, round 3 (2026-12-15): a third adversarial review found a regression and five further
   bypasses, plus seven new false positives round 2's own fixes introduced.** The regression:
   `pre-commit uninstall` behind an earlier wrapper flag's own value (`uvx --from pre-commit
@@ -169,6 +171,51 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   their own that this floor does not read inside; `$"..."` locale quoting and `${env:SKIP}`
   indirection are not decoded; `cmd /c "set SKIP=..."` is not read as setting an environment
   variable the way a bash `export`/PowerShell `$env:` assignment already is.
+- **DG-601, round 4 (2026-12-15): a fourth adversarial review found that round 3's own
+  command-position fix had reintroduced silence for every wrapper word it did not model by
+  name.** Stopping the position walk the instant it met an unrecognised word correctly read a path
+  argument merely ending in `git` as not invoking git, but it read a real wrapper this floor had
+  simply never heard of (`nice`, `strace`, `runuser -u u --`, `doas`, a package runner, every
+  shell-grouping keyword `{ ( ! then do else elif coproc`, and dozens more) the same way, hiding
+  `--no-verify`/`SKIP=`/an alias/`core.hooksPath` behind any of them again. Fixed fail-closed: once
+  the bounded walk cannot place the program precisely, it now falls back to the one shape that is
+  always safe to find anywhere, wrapper or no wrapper -- the bare word `git`/`git.exe` itself, with
+  no directory part at all, never a path argument whose last component only happens to be spelled
+  that way (the same distinction the bounded walk already drew on purpose, so none of round 3's own
+  false-positive fixes came back). The same grouping keywords are also stripped from the front of
+  the env-assignment fence's own, separate prefix walk in `hook_fences`, and `nice`/`exec`/`env`/
+  `builtin`/`eval` were added to both walks' transparent-word lists, each with its own options that
+  take a separate value (`sudo -u`, `nice -n`, `exec -a`) read rather than mistaken for the command
+  name. An unwrap budget running out before the real, deeply nested command is reached now denies
+  outright (`hook_fences.unwrap_budget_exceeded`) rather than silently trusting whatever partial
+  read it managed in the steps it had. `bash -c bash -c ... 'X'` -- noise built entirely out of
+  repeated `bash -c` pairs -- now finds the *last* `-c` in one step instead of the first, which
+  only ever found the next `bash -c` pair and needed as many steps as there were pairs to reach the
+  real command. `Invoke-Expression`/`iex` are now unwrapped as PowerShell's own `eval`. PowerShell's
+  `Start-Process`/`saps` now gets its own shape read (`-FilePath`/`-ArgumentList`, named or
+  positional, the `-ArgumentList` value split on comma or on whitespace) rather than its own flags
+  (`-NoNewWindow`, `-Wait`, ...) being scanned as if they were the started program's -- both the
+  regression the fail-closed fallback would otherwise have reintroduced (`-NoNewWindow` misread as
+  a bundled `-n`) and several `Start-Process`/`saps` shapes the position walk could not reach at
+  all before this. PowerShell's own grouping syntax (`if ($true) { git ... }`, `try { } catch { }`,
+  `& { }`, `$null = git`, `foreach`, `Measure-Command { }`, `Invoke-Command { }`, `. git`) turned
+  out to need no separate fix at all: the same bare-word fallback already finds `git` inside every
+  one of them, for free. All fixed and tested (`tests/test_dg601_adversarial_review.py`), including
+  a parametrized hard gate pinning the base-denied corpus and the new bypasses this round fixes as
+  still denied, the pre-existing legitimate corpus as still silent, direct membership tests on both
+  modules' transparent-prefix-word lists and the shared grouping-keyword set (so removing any one
+  word turns its own test red on its own, independent of the fallback above rescuing the same
+  input anyway), and a mutation proof for the grouping-keyword strip, the bare-word fallback, and
+  the unwrap-budget-exceeded denial.
+- **Known limits DG-601 round 4 leaves standing, each a later ticket's scope:** `sudo bash -c
+  'eval ...'`-style chains mixing several *different* wrapper kinds more than a couple of layers
+  deep are read correctly as far as this round tested them, but a genuinely nested, quoted chain
+  many layers deep is exponential in character count to construct at all (not a realistic input);
+  a real-world command anywhere near that long would hit the still-missing length cap (DG-607)
+  first. PowerShell's own grouping syntax is covered only because the fallback happens to find a
+  bare `git` token inside it, not because this round added anything that reads PowerShell's control
+  flow on purpose -- a shape that hid the word itself (for instance behind a variable this floor
+  does not resolve) would still be silent, same as DG-607's own open items above.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule

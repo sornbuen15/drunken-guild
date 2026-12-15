@@ -29,8 +29,40 @@ from . import permission_rules as pr
 PROTECTED_BRANCHES: Final = frozenset({"main", "master", "develop"})
 
 #: Programs that run the rest of their line, with their own options first.
-_PREFIX_PROGRAMS: Final = frozenset({"env", "exec", "command", "nohup", "time"})
+#: ``eval`` is deliberately not one of these: it needs
+#: :func:`_inner_line`'s own handling (re-joining its arguments into a new
+#: command line to scan, not simply dropped as a no-op prefix), which a
+#: generic prefix strip here would otherwise pre-empt, taking the word away
+#: before that check ever sees it.
+_PREFIX_PROGRAMS: Final = frozenset(
+    {"env", "exec", "command", "nohup", "time", "sudo", "nice", "builtin"}
+)
+#: Inert grouping or control-flow syntax that can lead a line without
+#: changing what runs inside it, the same shapes :mod:`core.hook`'s own
+#: ``_GROUPING_KEYWORDS`` strips before reading a leading word -- kept as
+#: its own copy here since this module walks its own prefix list
+#: (:func:`_walk_prefixes`), not :mod:`core.hook`'s.
+_GROUPING_KEYWORDS: Final = frozenset(
+    {"{", "(", "then", "do", "!", "else", "elif", "coproc"}
+)
 _ASSIGNMENT: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+#: Each prefix program's own options that take a separate following word --
+#: walked past the same way, so the *value* (``sudo -u root``'s ``root``)
+#: is never mistaken for the command that follows. A program not listed
+#: here is assumed to take none, the same as before this was a dict.
+_PREFIX_OPTIONS_WITH_VALUE: Final = {
+    "sudo": frozenset({"-u", "-g", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-h"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "exec": frozenset({"-a", "-c"}),
+}
+
+
+def _options_with_value_for(program: str) -> frozenset[str]:
+    if program == "env":
+        return pr.ENV_OPTIONS_WITH_VALUE
+    return _PREFIX_OPTIONS_WITH_VALUE.get(program, frozenset())
+
+
 #: ``uv run`` options that consume the next word, so it is not the program.
 _UV_RUN_OPTIONS_WITH_VALUE: Final = frozenset(
     {
@@ -98,31 +130,33 @@ def _words(segment: str) -> list[str]:
 
 def _walk_prefixes(words: list[str]) -> tuple[list[str], int]:
     """Every leading ``NAME=value`` assignment in *words*, and the index of
-    the first word that is neither an assignment nor a prefix program
-    (``env``/``exec``/``command``/``nohup``/``time``, or ``uv run``) walked
+    the first word that is neither inert grouping syntax, an assignment,
+    nor a prefix program (:data:`_PREFIX_PROGRAMS`, or ``uv run``) walked
     past along the way.
 
     Split out of :func:`_strip_prefixes` so :func:`leading_assignments`
     can read the very same walk and collect what it finds, rather than a
     second copy of this loop deciding on its own what counts as a prefix
-    -- :data:`core.permission_rules.ENV_OPTIONS_WITH_VALUE` is
-    threaded through here too, so ``env``'s own ``-u``/``--chdir``/etc. are
-    skipped with their value rather than read as the next word in line
-    (``env -u FOO SKIP=ruff git commit`` used to hand ``FOO`` to the caller
-    as if it were the command name).
+    -- each prefix program's own options that take a separate value
+    (:func:`_options_with_value_for`) are skipped with that value too,
+    rather than read as the next word in line (``env -u FOO SKIP=ruff git
+    commit``'s ``FOO``, ``sudo -u root SKIP=ruff git commit``'s ``root``,
+    neither the command name).
     """
     assignments: list[str] = []
     i = 0
     while i < len(words):
         word = words[i]
-        if _ASSIGNMENT.match(word):
+        if word in _GROUPING_KEYWORDS:
+            i += 1
+        elif _ASSIGNMENT.match(word):
             assignments.append(word)
             i += 1
         elif _program(word) in _PREFIX_PROGRAMS:
-            is_env = _program(word) == "env"
+            options_with_value = _options_with_value_for(_program(word))
             i += 1
             while i < len(words) and words[i].startswith("-"):
-                takes_value = is_env and words[i] in pr.ENV_OPTIONS_WITH_VALUE
+                takes_value = words[i] in options_with_value
                 i += 2 if takes_value else 1
         elif _program(word) == "uv" and i + 1 < len(words) and words[i + 1] == "run":
             i += 2
@@ -531,12 +565,13 @@ def _xargs_command(words: list[str], operand: str | None) -> str | None:
 
 def _inner_line(words: list[str], operand: str | None = None) -> str | None:
     """The command line *words* hands to another program to run, if any:
-    ``eval``, ``xargs``, ``cmd /c``, ``powershell -Command``, or a bare
-    shell fed by a here-string/pipe (*operand*). ``sh -c`` and ``bash -c``
-    (with or without other short flags bundled in, ``bash -lc``) are
-    unwrapped by :func:`core.permission_rules.wrapped_commands` instead."""
+    ``eval``, PowerShell's own ``Invoke-Expression``/``iex``, ``xargs``,
+    ``cmd /c``, ``powershell -Command``, or a bare shell fed by a
+    here-string/pipe (*operand*). ``sh -c`` and ``bash -c`` (with or
+    without other short flags bundled in, ``bash -lc``) are unwrapped by
+    :func:`core.permission_rules.wrapped_commands` instead."""
     program = _program(words[0])
-    if program == "eval":
+    if program in ("eval", "invoke-expression", "iex"):
         return " ".join(words[1:]) or None
     if program == "xargs":
         return _xargs_command(words, operand)
@@ -553,7 +588,7 @@ def _inner_line(words: list[str], operand: str | None = None) -> str | None:
 
 def _scan_variant(
     command: str, powershell: bool
-) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
+) -> tuple[list[tuple[str, str, list[str]]], list[str], bool]:
     """``(operator, segment, words)`` for every command *command* runs, the
     ones inside a wrapper included, heredoc text left out -- and, side by
     side, every distinct *line* this walk looked at (the top-level text and
@@ -562,7 +597,15 @@ def _scan_variant(
     cannot be carried across a flat per-segment scan (see :func:`inner_
     lines`). *command* is read exactly as given -- no ANSI-C decoding here;
     that is :func:`_segments`/:func:`inner_lines`'s own job, so this is the
-    one place the raw and the decoded text run the *same* walk."""
+    one place the raw and the decoded text run the *same* walk.
+
+    The third value is whether :data:`_MAX_UNWRAP` ran out before every
+    wrapped command still waiting to be examined was: a command nested
+    behind enough wrapper layers to hit that ceiling has not actually been
+    read in full, and :func:`unwrap_budget_exceeded` is how a caller finds
+    out, so it can refuse the call outright rather than trust whatever a
+    partial read happened to find.
+    """
     pending = [without_heredoc_bodies(command, powershell=powershell)]
     found: list[tuple[str, str, list[str]]] = []
     lines: list[str] = []
@@ -586,7 +629,7 @@ def _scan_variant(
             if inner:
                 pending.append(without_heredoc_bodies(inner, powershell=powershell))
             previous_words = words
-    return found, lines
+    return found, lines, bool(pending)
 
 
 def _variants(command: str, powershell: bool) -> list[str]:
@@ -615,9 +658,24 @@ def _segments(
     decoded one (see :func:`_variants`)."""
     found: list[tuple[str, str, list[str]]] = []
     for variant in _variants(command, powershell):
-        variant_found, _lines = _scan_variant(variant, powershell)
+        variant_found, _lines, _exhausted = _scan_variant(variant, powershell)
         found.extend(variant_found)
     return found
+
+
+def unwrap_budget_exceeded(command: str, powershell: bool = False) -> bool:
+    """Whether reading every command *command* runs, wrapper layers
+    included, would need more than :data:`_MAX_UNWRAP` steps for any
+    raw-or-decoded variant (see :func:`_variants`) -- true for a command
+    nested behind enough wrapper layers (``eval 'eval 'eval ... 'git commit
+    --no-verify'...'``) that :func:`_segments`/:func:`inner_lines` never
+    actually reach the innermost one at all. :func:`core.hook.
+    _bypasses_hook_floor` denies outright when this is true, rather than
+    trusting whatever the partial read those two found."""
+    return any(
+        _scan_variant(variant, powershell)[2]
+        for variant in _variants(command, powershell)
+    )
 
 
 def segments(
@@ -650,7 +708,7 @@ def inner_lines(command: str, powershell: bool = False) -> list[str]:
     """
     lines: list[str] = []
     for variant in _variants(command, powershell):
-        _found, variant_lines = _scan_variant(variant, powershell)
+        _found, variant_lines, _exhausted = _scan_variant(variant, powershell)
         lines.extend(variant_lines)
     return lines
 

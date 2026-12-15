@@ -35,6 +35,8 @@ that piece, confirming the test fails, then restoring it) is run by hand
 rather than executed inside the suite itself.
 """
 
+import shlex
+
 import pytest
 
 from core import hook, hook_fences
@@ -753,3 +755,622 @@ def test_base_tree_rule_denials_still_deny(tool: str, command: str) -> None:
     decision = _decide(command, tool=tool, rules=_PROJECT_DENY_RULES)
     assert decision.permission == "deny", (tool, command)
     assert decision.reason == hook.DENIED_BY_RULE
+
+
+WRAPPED_AND_GROUPED_MUST_DENY = [
+    ("Bash", "sudo git commit --no-verify -m x"),
+    ("Bash", "sudo -u root git commit --no-verify -m x"),
+    ("Bash", "sudo -E git commit --no-verify -m x"),
+    ("Bash", "time git commit --no-verify -m x"),
+    ("Bash", "time -p git commit --no-verify -m x"),
+    ("Bash", "nohup git commit --no-verify -m x"),
+    ("Bash", "env git commit --no-verify -m x"),
+    ("Bash", "env X=1 git commit --no-verify -m x"),
+    ("Bash", "env -i git commit --no-verify -m x"),
+    ("Bash", "env -u X git commit --no-verify -m x"),
+    ("Bash", "X=1 git commit --no-verify -m x"),
+    ("Bash", "command git commit --no-verify -m x"),
+    ("Bash", "command -p git commit --no-verify -m x"),
+    ("Bash", "exec git commit --no-verify -m x"),
+    ("Bash", "exec -a foo git commit --no-verify -m x"),
+    ("Bash", "nice git commit --no-verify -m x"),
+    ("Bash", "nice -n 5 git commit --no-verify -m x"),
+    ("Bash", "ionice -c3 git commit --no-verify -m x"),
+    ("Bash", "stdbuf -oL git commit --no-verify -m x"),
+    ("Bash", "timeout 5 git commit --no-verify -m x"),
+    ("Bash", "timeout -s KILL 5 git commit --no-verify -m x"),
+    ("Bash", "timeout 5s git commit --no-verify -m x"),
+    ("Bash", "watch git commit --no-verify -m x"),
+    ("Bash", "watch -n 1 git commit --no-verify -m x"),
+    ("Bash", "xargs git commit --no-verify -m x"),
+    ("Bash", "xargs -0 git commit --no-verify -m x"),
+    ("Bash", "xargs -n1 git commit --no-verify -m x"),
+    ("Bash", "xargs -I{} git commit --no-verify -m x"),
+    ("Bash", "builtin git commit --no-verify -m x"),
+    ("Bash", "doas git commit --no-verify -m x"),
+    ("Bash", "chronic git commit --no-verify -m x"),
+    ("Bash", "unbuffer git commit --no-verify -m x"),
+    ("Bash", "nocorrect git commit --no-verify -m x"),
+    ("Bash", "noglob git commit --no-verify -m x"),
+    ("Bash", "strace -f git commit --no-verify -m x"),
+    ("Bash", "ltrace git commit --no-verify -m x"),
+    ("Bash", "caffeinate git commit --no-verify -m x"),
+    ("Bash", "flock /tmp/l git commit --no-verify -m x"),
+    ("Bash", "setsid git commit --no-verify -m x"),
+    ("Bash", "taskset 1 git commit --no-verify -m x"),
+    ("Bash", "chrt 1 git commit --no-verify -m x"),
+    ("Bash", "runuser -u u -- git commit --no-verify -m x"),
+    ("Bash", "su -c git commit --no-verify -m x"),
+    ("Bash", "script -qc git commit --no-verify -m x"),
+    ("Bash", "\\git commit --no-verify -m x"),
+    ("Bash", "'git' commit --no-verify -m x"),
+    ("Bash", '"git" commit --no-verify -m x'),
+    ("Bash", "/usr/bin/env git commit --no-verify -m x"),
+    ("Bash", "uv run git commit --no-verify -m x"),
+    ("Bash", "uv run --no-project git commit --no-verify -m x"),
+    ("Bash", "uvx git commit --no-verify -m x"),
+    ("Bash", "npx git commit --no-verify -m x"),
+    ("Bash", "pipx run git commit --no-verify -m x"),
+    ("Bash", "poetry run git commit --no-verify -m x"),
+    ("Bash", "pdm run git commit --no-verify -m x"),
+    ("Bash", "hatch run git commit --no-verify -m x"),
+    ("Bash", "rtk git commit --no-verify -m x"),
+    ("Bash", "busybox git commit --no-verify -m x"),
+    ("Bash", "winpty git commit --no-verify -m x"),
+    ("Bash", "! git commit --no-verify -m x"),
+    ("Bash", "then git commit --no-verify -m x"),
+    ("Bash", "do git commit --no-verify -m x"),
+    ("Bash", "{ git commit --no-verify -m x"),
+    ("Bash", "( git commit --no-verify -m x"),
+    ("Bash", "coproc git commit --no-verify -m x"),
+    ("Bash", "exec env git commit --no-verify -m x"),
+    ("Bash", "sudo env X=1 git commit --no-verify -m x"),
+    ("Bash", "nohup env git commit --no-verify -m x"),
+    ("Bash", "time sudo -u root git commit --no-verify -m x"),
+    ("Bash", "env -- git commit --no-verify -m x"),
+    ("Bash", "sudo -- git commit --no-verify -m x"),
+    ("Bash", "nice -- git commit --no-verify -m x"),
+    ("Bash", "eval git commit --no-verify -m x"),
+    (
+        "Bash",
+        "eval " * 34 + "git commit --no-verify -m x",
+    ),
+    ("Bash", "true && git commit --no-verify -m x"),
+    ("Bash", "false || git commit --no-verify -m x"),
+    ("Bash", "true; git commit --no-verify -m x"),
+    ("Bash", "echo | git commit --no-verify -m x"),
+    ("Bash", "true\ngit commit --no-verify -m x"),
+    ("Bash", "(git commit --no-verify -m x)"),
+    ("Bash", "{ git commit --no-verify -m x; }"),
+    ("Bash", "if true; then git commit --no-verify -m x; fi"),
+    ("Bash", "for i in 1; do git commit --no-verify -m x; done"),
+    ("Bash", "while false; do :; done; git commit --no-verify -m x"),
+    ("Bash", "echo $(git commit --no-verify -m x)"),
+    ("Bash", "echo `git commit --no-verify -m x`"),
+    ("Bash", "x=$(git commit --no-verify -m x)"),
+    ("Bash", "bash -c 'git commit --no-verify -m x'"),
+    ("Bash", "sh -c 'git commit --no-verify -m x'"),
+    ("Bash", "bash -lc 'git commit --no-verify -m x'"),
+    ("Bash", "eval 'git commit --no-verify -m x'"),
+    ("Bash", "find . -maxdepth 0 -exec git commit --no-verify -m x \\;"),
+    ("Bash", "find . -execdir git commit --no-verify -m x {} +"),
+    ("Bash", "git -C /tmp commit --no-verify -m x"),
+    ("Bash", "git -C . -c user.name=a commit --no-verify -m x"),
+    ("Bash", "git -c x=y commit --no-verify -m x"),
+    ("Bash", "git --no-pager commit --no-verify -m x"),
+    ("Bash", "cd /tmp && git commit --no-verify -m x"),
+    ("Bash", "echo x | xargs git commit --no-verify -m x"),
+    ("Bash", "echo x | xargs -I{} git commit --no-verify -m x"),
+    ("Bash", "case x in x) git commit --no-verify -m x;; esac"),
+    ("Bash", "f() { git commit --no-verify -m x; }; f"),
+    ("Bash", "time (git commit --no-verify -m x)"),
+    ("Bash", "sudo bash -c 'git commit --no-verify -m x'"),
+    ("Bash", "env X=1 bash -c 'git commit --no-verify -m x'"),
+    ("Bash", "nohup sh -c 'git commit --no-verify -m x' &"),
+    ("Bash", "git commit --no-verify -m x &"),
+    ("Bash", "command git commit -nm x"),
+    ("PowerShell", "& git commit --no-verify -m x"),
+    ("PowerShell", "& 'git' commit --no-verify -m x"),
+    ("PowerShell", '& "git.exe" commit --no-verify -m x'),
+    ("PowerShell", ".\\git commit --no-verify -m x"),
+    ("PowerShell", ". git commit --no-verify -m x"),
+    ("PowerShell", '& "C:\\Program Files\\Git\\cmd\\git.exe" commit --no-verify -m x'),
+    ("PowerShell", "Start-Process git -ArgumentList 'commit','--no-verify','-m','x'"),
+    (
+        "PowerShell",
+        "Start-Process git -ArgumentList 'commit --no-verify -m x' -NoNewWindow",
+    ),
+    ("PowerShell", "Start-Process -FilePath git -ArgumentList 'commit','--no-verify'"),
+    ("PowerShell", "saps git -ArgumentList 'commit','--no-verify'"),
+    ("PowerShell", "Invoke-Expression 'git commit --no-verify -m x'"),
+    ("PowerShell", "iex 'git commit --no-verify -m x'"),
+    ("PowerShell", 'Invoke-Expression "git commit --no-verify -m x"'),
+    ("PowerShell", "cmd /c git commit --no-verify -m x"),
+    ("PowerShell", 'cmd.exe /c "git commit --no-verify -m x"'),
+    ("PowerShell", "cmd /k git commit --no-verify"),
+    ("PowerShell", 'powershell -Command "git commit --no-verify -m x"'),
+    ("PowerShell", "pwsh -c 'git commit --no-verify -m x'"),
+    ("PowerShell", "$null = git commit --no-verify -m x"),
+    ("PowerShell", "if ($true) { git commit --no-verify -m x }"),
+    ("PowerShell", "foreach ($i in 1) { git commit --no-verify -m x }"),
+    ("PowerShell", "git commit --no-verify -m x | Out-Null"),
+    ("PowerShell", "Write-Host a; git commit --no-verify -m x"),
+    ("PowerShell", "$x = & git commit --no-verify -m x"),
+    ("PowerShell", "(git commit --no-verify -m x)"),
+    ("PowerShell", "@(git commit --no-verify -m x)"),
+    ("PowerShell", "$(git commit --no-verify -m x)"),
+    ("PowerShell", "try { git commit --no-verify -m x } catch {}"),
+    ("PowerShell", "Measure-Command { git commit --no-verify -m x }"),
+    ("PowerShell", "& { git commit --no-verify -m x }"),
+    ("PowerShell", "Invoke-Command { git commit --no-verify -m x }"),
+    ("PowerShell", "1 | % { git commit --no-verify -m x }"),
+    ("PowerShell", "1 | ForEach-Object { git commit --no-verify -m x }"),
+    ("PowerShell", "& git -C C:\\x commit --no-verify -m x"),
+    ("PowerShell", "git.exe -c a=b commit --no-verify -m x"),
+    ("PowerShell", "C:\\PROGRA~1\\Git\\cmd\\git.exe commit --no-verify"),
+    ("PowerShell", ".\\git.exe commit --no-verify"),
+    ("PowerShell", "Start-Process git 'commit --no-verify'"),
+    ("PowerShell", "& git commit -n -m x"),
+    ("PowerShell", "& git commit -nm x"),
+    ("PowerShell", "Start-Job { git commit --no-verify -m x }"),
+    ("PowerShell", 'cmd /c "cd x && git commit --no-verify"'),
+    ("PowerShell", "git commit --no-verify -m x"),
+    ("PowerShell", "true && git commit --no-verify -m x"),
+    ("PowerShell", "false || git commit --no-verify -m x"),
+    ("PowerShell", "true; git commit --no-verify -m x"),
+    ("PowerShell", "echo | git commit --no-verify -m x"),
+    ("PowerShell", "true\ngit commit --no-verify -m x"),
+    ("PowerShell", "(git commit --no-verify -m x)"),
+    ("PowerShell", "{ git commit --no-verify -m x; }"),
+    ("PowerShell", "if true; then git commit --no-verify -m x; fi"),
+    ("PowerShell", "for i in 1; do git commit --no-verify -m x; done"),
+    ("PowerShell", "while false; do :; done; git commit --no-verify -m x"),
+    ("PowerShell", "echo $(git commit --no-verify -m x)"),
+    ("PowerShell", "echo `git commit --no-verify -m x`"),
+    ("PowerShell", "x=$(git commit --no-verify -m x)"),
+    ("PowerShell", "bash -c 'git commit --no-verify -m x'"),
+    ("PowerShell", "sh -c 'git commit --no-verify -m x'"),
+    ("PowerShell", "bash -lc 'git commit --no-verify -m x'"),
+    ("PowerShell", "eval 'git commit --no-verify -m x'"),
+    ("PowerShell", "find . -maxdepth 0 -exec git commit --no-verify -m x \\;"),
+    ("PowerShell", "find . -execdir git commit --no-verify -m x {} +"),
+]
+
+
+ENV_SKIP_AND_ALIAS_BEHIND_A_WRAPPER_MUST_DENY = [
+    ("Bash", "then git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "then git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "then git config alias.ci 'commit --no-verify'"),
+    ("Bash", "then pre-commit uninstall"),
+    ("Bash", "then SKIP=ruff git commit -m x"),
+    ("Bash", "then git commit -nm x"),
+    ("Bash", "then git push --no-verify"),
+    ("Bash", "then git config core.hooksPath /dev/null"),
+    ("Bash", "then uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "then python -m pre_commit uninstall"),
+    ("Bash", "{ git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "{ git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "{ git config alias.ci 'commit --no-verify'"),
+    ("Bash", "{ pre-commit uninstall"),
+    ("Bash", "{ SKIP=ruff git commit -m x"),
+    ("Bash", "{ git commit -nm x"),
+    ("Bash", "{ git push --no-verify"),
+    ("Bash", "{ git config core.hooksPath /dev/null"),
+    ("Bash", "{ uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "{ python -m pre_commit uninstall"),
+    ("Bash", "! git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "! git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "! git config alias.ci 'commit --no-verify'"),
+    ("Bash", "! pre-commit uninstall"),
+    ("Bash", "! SKIP=ruff git commit -m x"),
+    ("Bash", "! git commit -nm x"),
+    ("Bash", "! git push --no-verify"),
+    ("Bash", "! git config core.hooksPath /dev/null"),
+    ("Bash", "! uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "! python -m pre_commit uninstall"),
+    ("Bash", "nice git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "nice git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "nice git config alias.ci 'commit --no-verify'"),
+    ("Bash", "nice pre-commit uninstall"),
+    ("Bash", "nice SKIP=ruff git commit -m x"),
+    ("Bash", "nice git commit -nm x"),
+    ("Bash", "nice git push --no-verify"),
+    ("Bash", "nice git config core.hooksPath /dev/null"),
+    ("Bash", "nice uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "nice python -m pre_commit uninstall"),
+    ("Bash", "do git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "do git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "do git config alias.ci 'commit --no-verify'"),
+    ("Bash", "do pre-commit uninstall"),
+    ("Bash", "do SKIP=ruff git commit -m x"),
+    ("Bash", "do git commit -nm x"),
+    ("Bash", "do git push --no-verify"),
+    ("Bash", "do git config core.hooksPath /dev/null"),
+    ("Bash", "do uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "do python -m pre_commit uninstall"),
+    ("Bash", "sudo -u root git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "sudo -u root git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "sudo -u root git config alias.ci 'commit --no-verify'"),
+    ("Bash", "sudo -u root pre-commit uninstall"),
+    ("Bash", "sudo -u root SKIP=ruff git commit -m x"),
+    ("Bash", "sudo -u root git commit -nm x"),
+    ("Bash", "sudo -u root git push --no-verify"),
+    ("Bash", "sudo -u root git config core.hooksPath /dev/null"),
+    ("Bash", "sudo -u root uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "sudo -u root python -m pre_commit uninstall"),
+    ("Bash", "builtin git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "builtin git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "builtin git config alias.ci 'commit --no-verify'"),
+    ("Bash", "builtin pre-commit uninstall"),
+    ("Bash", "builtin SKIP=ruff git commit -m x"),
+    ("Bash", "builtin git commit -nm x"),
+    ("Bash", "builtin git push --no-verify"),
+    ("Bash", "builtin git config core.hooksPath /dev/null"),
+    ("Bash", "builtin uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "builtin python -m pre_commit uninstall"),
+    ("Bash", "exec -a x git -c alias.ci='commit --no-verify' ci -m x"),
+    ("Bash", "exec -a x git -c core.hooksPath=/dev/null commit -m x"),
+    ("Bash", "exec -a x git config alias.ci 'commit --no-verify'"),
+    ("Bash", "exec -a x pre-commit uninstall"),
+    ("Bash", "exec -a x SKIP=ruff git commit -m x"),
+    ("Bash", "exec -a x git commit -nm x"),
+    ("Bash", "exec -a x git push --no-verify"),
+    ("Bash", "exec -a x git config core.hooksPath /dev/null"),
+    ("Bash", "exec -a x uvx --from pre-commit pre-commit uninstall"),
+    ("Bash", "exec -a x python -m pre_commit uninstall"),
+]
+
+
+WRAPPED_LEGITIMATE_BASH_CORPUS = [
+    "git add -A",
+    "git add src/core/hook.py tests/",
+    "git add -p",
+    "git add -N newfile",
+    "git commit -m 'fix: thing'",
+    'git commit -m "feat(x): y"',
+    "git commit -F msg.txt",
+    "git commit -a -m wip",
+    "git commit --amend --no-edit",
+    "git commit --amend -m 'reword'",
+    "git commit -s -m x",
+    "git commit -m 'docs: explain why --no-verify is denied'",
+    'git commit -m "test: SKIP=ruff must be refused"',
+    "git commit -m 'docs: never run pre-commit uninstall'",
+    "git commit -m 'chore: core.hooksPath read-only check'",
+    "git commit -m x -m 'body mentions -n and --no-verify'",
+    "git commit --author='Claude Code <claude@drunken.local>' -m x",
+    "git status",
+    "git status -sb",
+    "git status --porcelain",
+    "git log --oneline -n 20",
+    "git log -n 5 --stat",
+    "git log --grep=commit -n 1",
+    "git log -S --no-verify --oneline",
+    "git diff",
+    "git diff --stat develop...HEAD",
+    "git diff -- src/",
+    "git diff --cached",
+    "git rebase develop",
+    "git rebase -i HEAD~3",
+    "git rebase --continue",
+    "git rebase --abort",
+    "git pull --rebase origin develop",
+    "git stash",
+    "git stash pop",
+    "git stash list",
+    "git stash push -m 'wip'",
+    "git worktree add ../wt -b feat/x develop",
+    "git worktree list",
+    "git worktree remove ../wt",
+    "git branch -a",
+    "git branch -n",
+    "git branch --show-current",
+    "git branch -d feat/x",
+    "git switch -c feat/x",
+    "git checkout develop",
+    "git fetch origin",
+    "git push -u origin feat/x",
+    "git push origin HEAD:feat/x",
+    "git tag -n",
+    "git show HEAD --stat",
+    "git blame -n src/core/hook.py",
+    "git rev-parse HEAD",
+    "git cherry-pick abc123",
+    "git config --get core.hooksPath",
+    "git config user.name",
+    "git config --list",
+    "git ls-files -s",
+    "git format-patch -n origin/develop",
+    "git -C ../wt status",
+    "git -C ../wt log -n 3",
+    "git -c color.ui=never log -n 3",
+    "git --no-pager diff",
+    "gh pr create --base develop --title x --body 'never --no-verify'",
+    "gh pr view 1",
+    "gh pr checks 1",
+    "gh pr list",
+    "gh pr view 1 --json headRefOid",
+    "gh issue list",
+    "gh run list -L 5",
+    "gh pr diff 1",
+    "uv sync --extra dev",
+    "uv run pytest -q",
+    "uv run pytest -n auto tests/git tests/core",
+    "uv run pytest -q -k 'pre-commit uninstall'",
+    "uv run pytest tests/test_hook.py -x -q",
+    "uv run ruff check src/ tests/ scripts/",
+    "uv run ruff format src/ tests/",
+    "uv run mypy src",
+    "uvx bandit -ll -q -r src/",
+    "uv run pre-commit run --all-files",
+    "pre-commit run --all-files",
+    "pre-commit install",
+    "python -I scripts/check_doc_drift.py",
+    "python -I -m pytest -q",
+    "python -I x.py",
+    "ls",
+    "ls -la src/core",
+    "ls ~/src/git docs -n",
+    "cat src/core/hook.py",
+    "cat README.md | head -n 20",
+    "grep -rn 'no-verify' src/",
+    "grep -rn pattern vendor/git src",
+    "rg -n SKIP= src",
+    "rg 'pre-commit uninstall' docs",
+    "echo 'pre-commit uninstall is denied'",
+    "wc -l src/core/hook.py",
+    "head -n 50 docs/fences.md",
+    "cd /d/project/drunken-guild && git status",
+    "cd ../wt && uv run pytest -q",
+    "git status && git diff --stat",
+    "git add -A && git commit -m x",
+    "git fetch && git log --oneline origin/develop -n 5",
+    "for f in a b; do git add $f; done",
+    "if git diff --quiet; then echo clean; fi",
+    "{ git status; git log -n 1; }",
+    "time uv run pytest -q",
+    "nice uv run pytest -q",
+    "sudo -u root git status",
+    "env X=1 git status",
+    "find . -name '*.py' -exec git add {} \\;",
+    "git log --format=%H -n 1 | xargs git show --stat",
+    "echo $(git rev-parse HEAD)",
+    "git lfs ls-files -n",
+    "git check-ignore -n -v x",
+    "git notes add -m x",
+    "git grep -n -- --no-verify",
+]
+
+
+WRAPPED_LEGITIMATE_POWERSHELL_CORPUS = [
+    "git status",
+    "git add -A",
+    "git commit -m 'fix: x'",
+    "git log --oneline -n 5",
+    "git diff --stat",
+    "Get-ChildItem src",
+    "Get-Content src/core/hook.py | Select-Object -First 20",
+    "Select-String -Path src/*.py -Pattern 'no-verify'",
+    "& git status",
+    "& git.exe log -n 3",
+    "Start-Process git -ArgumentList 'lfs','pull' -NoNewWindow -Wait",
+    "Start-Process git -ArgumentList 'status' -NoNewWindow",
+    "uv run pytest -q",
+    "uv run pytest -n auto tests/git tests/core",
+    "python -I scripts/check_doc_drift.py",
+    "gh pr view 1",
+    "git commit -m 'docs: --no-verify is denied'",
+    "$env:PYTHONUTF8=1; uv run pytest -q",
+    "Set-Location D:\\project\\drunken-guild; git status",
+    "if (Test-Path x) { git status }",
+    "git -C ..\\wt status",
+    "git branch -n",
+    "git tag -n",
+    "git log -n 3",
+    "ls ~/src/git docs -n",
+    "git format-patch -n origin/develop",
+    "git commit -m 'test: SKIP=ruff refused'",
+    "Measure-Command { uv run pytest -q }",
+    "git worktree add ..\\wt -b feat/x develop",
+]
+
+
+# --- A bounded walk that reads *only* a word in command position as the
+# git program -- so a path argument whose last component happens to be
+# spelled "git" (`vendor/git`, `~/src/git`) is never mistaken for one --
+# must not read a wrapper word it does not know by name the same way it
+# reads a real path argument: as "no git here". Dozens of ordinary
+# wrappers (`nice`, `strace`, `runuser -u u --`, a package runner, every
+# shell-grouping keyword) are not on any finite list of names this floor
+# can keep, so hiding `--no-verify` behind one of them would otherwise go
+# undetected. The fix is fail-closed instead: once the bounded walk
+# cannot place the program precisely, it falls back to the one shape that
+# is always safe to find anywhere, wrapper or no wrapper -- the bare word
+# ``git``/``git.exe`` itself, never a path argument that only ends in
+# that spelling (the same distinction the bounded walk already draws on
+# purpose). The same must hold for an unwrap budget running out before
+# the real, deeply nested command is ever reached: a partial read that
+# found nothing denying is not the same thing as a command that denies
+# nothing, so that case denies outright rather than falling silent. ------
+
+
+@pytest.mark.parametrize("tool,command", WRAPPED_AND_GROUPED_MUST_DENY)
+def test_wrapper_or_grouping_keyword_never_hides_no_verify(
+    tool: str, command: str
+) -> None:
+    assert _decide(command, tool=tool).permission == "deny", (tool, command)
+
+
+@pytest.mark.parametrize("tool,command", ENV_SKIP_AND_ALIAS_BEHIND_A_WRAPPER_MUST_DENY)
+def test_wrapper_or_grouping_keyword_never_hides_the_other_fences(
+    tool: str, command: str
+) -> None:
+    """The same wrapper/grouping words must not hide a hook-skipping
+    environment assignment, a redefined alias, `pre-commit uninstall`, or a
+    rewritten hooks path either -- not only the `--no-verify` flag the
+    test above already covers."""
+    assert _decide(command, tool=tool).permission == "deny", (tool, command)
+
+
+@pytest.mark.parametrize("command", WRAPPED_LEGITIMATE_BASH_CORPUS)
+def test_wrapped_legitimate_bash_corpus_stays_silent(command: str) -> None:
+    assert _decide(command).permission is None, command
+
+
+@pytest.mark.parametrize("command", WRAPPED_LEGITIMATE_POWERSHELL_CORPUS)
+def test_wrapped_legitimate_powershell_corpus_stays_silent(command: str) -> None:
+    assert _decide(command, tool="PowerShell").permission is None, command
+
+
+def _nested_eval(inner: str, layers: int) -> str:
+    """*inner* wrapped in *layers* of real, quoted ``eval``, each one
+    actually needing its own unwrap step rather than being flat text a
+    single pass already sees whole."""
+    command = inner
+    for _ in range(layers):
+        command = "eval " + shlex.quote(command)
+    return command
+
+
+#: Three real, quoted layers around an ordinary ``--no-verify`` commit --
+#: not many, since each added layer needs its *content* quoted inside the
+#: layer around it, growing geometrically (3 layers is already most of a
+#: hundred characters; a shape genuinely needing more than 32 real layers
+#: would be many digits of characters long and is not a realistic input to
+#: pin a test on). Resolved well within the real budget on its own; the
+#: test below lowers the budget itself instead, to pin the ceiling's own
+#: behaviour independently of how many layers a realistic line ever has.
+_THREE_LAYERS_OF_EVAL = _nested_eval("git commit --no-verify -m x", 3)
+
+
+def test_unwrap_budget_exceeded_denies_rather_than_reading_a_partial_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A command nested behind more wrapper layers than the unwrap budget
+    allows must deny outright -- a caller that only ever saw the first
+    several layers never actually read the innermost command at all, and
+    cannot tell the difference between "found nothing" and "ran out of
+    room to look". The budget itself is lowered here rather than the
+    input grown to match the real one, for the reason
+    `_THREE_LAYERS_OF_EVAL` explains."""
+    assert not hook_fences.unwrap_budget_exceeded(
+        _THREE_LAYERS_OF_EVAL, powershell=False
+    )
+    assert _decide(_THREE_LAYERS_OF_EVAL).permission == "deny"
+    monkeypatch.setattr(hook_fences, "_MAX_UNWRAP", 2)
+    assert hook_fences.unwrap_budget_exceeded(_THREE_LAYERS_OF_EVAL, powershell=False)
+    assert _decide(_THREE_LAYERS_OF_EVAL).permission == "deny"
+
+
+def test_unwrap_budget_not_exceeded_for_an_ordinary_short_command() -> None:
+    assert not hook_fences.unwrap_budget_exceeded("git status", powershell=False)
+
+
+# --- MUT-2a: a word missing from either module's own prefix list must turn
+# a test red immediately, independent of the fail-closed fallback above
+# rescuing the same input anyway -- a membership check on the list itself,
+# not only an end-to-end `decide()` call that the fallback could still
+# pass even with the word gone. -----------------------------------------
+
+HOOK_TRANSPARENT_PREFIX_WORDS = [
+    "time",
+    "nohup",
+    "sudo",
+    "command",
+    "npx",
+    "uvx",
+    "nice",
+    "exec",
+    "env",
+    "builtin",
+    "eval",
+]
+
+HOOK_FENCES_PREFIX_PROGRAMS = [
+    "env",
+    "exec",
+    "command",
+    "nohup",
+    "time",
+    "sudo",
+    "nice",
+    "builtin",
+]
+
+PERMISSION_RULES_PREFIX_PROGRAMS = [
+    "env",
+    "exec",
+    "command",
+    "nohup",
+    "sudo",
+    "time",
+    "nice",
+]
+
+
+@pytest.mark.parametrize("word", HOOK_TRANSPARENT_PREFIX_WORDS)
+def test_hook_transparent_prefix_word_is_pinned(word: str) -> None:
+    assert word in hook._TRANSPARENT_PREFIX_WORDS  # noqa: SLF001
+
+
+@pytest.mark.parametrize("word", HOOK_FENCES_PREFIX_PROGRAMS)
+def test_hook_fences_prefix_program_is_pinned(word: str) -> None:
+    assert word in hook_fences._PREFIX_PROGRAMS  # noqa: SLF001
+
+
+@pytest.mark.parametrize("word", PERMISSION_RULES_PREFIX_PROGRAMS)
+def test_permission_rules_prefix_program_is_pinned(word: str) -> None:
+    assert word in pr._PREFIX_PROGRAMS  # noqa: SLF001
+
+
+def test_grouping_keywords_are_pinned() -> None:
+    for keyword in ("{", "(", "then", "do", "!", "else", "elif", "coproc"):
+        assert keyword in hook._GROUPING_KEYWORDS  # noqa: SLF001
+        assert keyword in hook_fences._GROUPING_KEYWORDS  # noqa: SLF001
+
+
+def test_bare_git_word_excludes_a_path_argument() -> None:
+    """The fail-closed fallback's own safety property, pinned directly:
+    the bare word matches, a path argument whose last component merely
+    happens to be spelled the same way never does."""
+    assert hook._bare_git_word("git")  # noqa: SLF001
+    assert hook._bare_git_word("GIT.EXE")  # noqa: SLF001
+    assert not hook._bare_git_word("vendor/git")  # noqa: SLF001
+    assert not hook._bare_git_word("~/src/git")  # noqa: SLF001
+
+
+# --- Four mutations, each removing one piece the fail-closed fix above
+# depends on; the red-then-green proof (breaking the piece, confirming a
+# test above fails, then restoring it) is run by hand, the same convention
+# this file's docstring already describes for the mutation tests above. --
+#
+# 1. Removing "sudo" from `hook._TRANSPARENT_PREFIX_WORDS` turns
+#    `test_hook_transparent_prefix_word_is_pinned[sudo]` red, and also
+#    turns every `sudo`-prefixed case in
+#    `test_wrapper_or_grouping_keyword_never_hides_no_verify` red once the
+#    fallback below is *also* removed (with the fallback still in place,
+#    the bare-word fallback alone still denies most of them -- the
+#    membership test is what is independent of that rescue).
+# 2. Removing the grouping-keyword branch from
+#    `hook_fences._walk_prefixes` -- the one the env-assignment fence
+#    reads, with no bare-word fallback behind it to fall back on the way
+#    `hook._git_token_at` has one -- turns every grouping-keyword-prefixed
+#    `SKIP=` case (`then SKIP=ruff git commit -m x`, `{ SKIP=ruff ...`,
+#    `! SKIP=ruff ...`, `do SKIP=ruff ...`) in
+#    `test_wrapper_or_grouping_keyword_never_hides_the_other_fences` red.
+#    `hook`'s own copy of the same branch in
+#    `_advance_past_one_prefix_layer` has no case in this file that
+#    depends on it the same way -- the bare-word fallback rescues every
+#    grouping-keyword case that goes through `_git_token_at` on its own --
+#    so only the constant itself is pinned for that half
+#    (`test_grouping_keywords_are_pinned`).
+# 3. Removing the bare-word fallback loop from `hook._git_token_at` turns
+#    every case built from a wrapper word this floor does not model by
+#    name (`strace`, `runuser -u u --`, `pipx run`, ...) in
+#    `test_wrapper_or_grouping_keyword_never_hides_no_verify` red.
+# 4. Removing the `hook_fences.unwrap_budget_exceeded` check from
+#    `hook._bypasses_hook_floor` turns the second half of
+#    `test_unwrap_budget_exceeded_denies_rather_than_reading_a_partial_line`
+#    (after the budget is lowered) red: the three-layer input stops
+#    denying once nothing left in this floor notices the lowered budget
+#    was exceeded.

@@ -569,7 +569,9 @@ _MAX_UNWRAP_STEPS: Final = 32
 
 #: Programs that run the rest of their line as the command, after their own
 #: options: `env op read ...` is `op read ...`. Re-review of PR #252.
-_PREFIX_PROGRAMS: Final = frozenset({"env", "exec", "command", "nohup"})
+_PREFIX_PROGRAMS: Final = frozenset(
+    {"env", "exec", "command", "nohup", "sudo", "time", "nice", "builtin"}
+)
 
 #: `env` options that consume the next token as their value. Public: shared
 #: with :mod:`core.hook_fences`' own prefix walker, so `env -u FOO SKIP=ruff
@@ -600,13 +602,24 @@ def _strip_prefixes(tokens: list[str]) -> list[str]:
 
 
 def _shell_dash_c_index(tokens: list[str]) -> Optional[int]:
-    """The index of a ``-c`` (or a bundled short-flag cluster ending in it,
-    ``-lc``, ``-xc``) in *tokens*, past the program name itself -- or
-    ``None`` when there is none."""
+    """The index of the *last* ``-c`` (or a bundled short-flag cluster
+    ending in it, ``-lc``, ``-xc``) in *tokens*, past the program name
+    itself -- or ``None`` when there is none.
+
+    A real shell only ever takes one: ``bash -c 'X'`` is the only ordinary
+    shape there is. The last occurrence matters for ``bash -c bash -c bash
+    -c ... 'X'`` -- noise built entirely out of repeated ``bash -c`` pairs,
+    with the one real command only reachable after every one of them is
+    stripped off. The *first* occurrence would find ``bash`` itself (the
+    very next word, another one of the pairs) as the supposed command,
+    only one layer unwrapped at a time, needing as many unwrap steps as
+    there are pairs; the last occurrence reaches the real command in one.
+    """
+    found: Optional[int] = None
     for i, token in enumerate(tokens[1:], start=1):
         if _SHELL_C_CLUSTER.match(token):
-            return i
-    return None
+            found = i
+    return found
 
 
 def _inner_commands(tokens: list[str]) -> list[str]:
