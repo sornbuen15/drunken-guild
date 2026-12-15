@@ -295,8 +295,153 @@ def test_mutation_b7_inner_lines_surfaces_the_wrapped_body() -> None:
     assert any("export SKIP=ruff" in line for line in lines)
 
 
-# --- Must stay allowed: a corpus of ordinary, legitimate commands (113
-# inputs: 92 Bash, 21 PowerShell) stays silent except one pre-existing
+# --- The pre-commit uninstall check tries every position a pre-commit
+# program spelling appears in the line, not only the first -- a package
+# name named as the *value* of an earlier wrapper's own flag reads exactly
+# like the real program it hands off to otherwise. --------------------------
+
+PRECOMMIT_WRAPPER_BYPASSES = [
+    "uvx --from pre-commit pre-commit uninstall",
+    "uv run --with pre-commit pre-commit uninstall",
+    "uv tool run --from pre-commit pre-commit uninstall",
+    "pipx run --spec pre-commit pre-commit uninstall",
+    "npx -p pre-commit pre-commit uninstall",
+]
+
+
+@pytest.mark.parametrize("command", PRECOMMIT_WRAPPER_BYPASSES)
+def test_precommit_uninstall_found_behind_a_wrapper_flag_value(command: str) -> None:
+    decision = _decide(command)
+    assert decision.permission == "deny", command
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# Reaching ``pre-commit uninstall`` through ``python -m pre_commit`` must
+# still deny, the two-word spelling (``-m pre_commit``) and the glued one
+# (``-mpre_commit``, where the module name is never its own token for a
+# per-position scan to find) both.
+PYTHON_DASH_M_PRECOMMIT_UNINSTALL = [
+    "python -m pre_commit uninstall",
+    "python -mpre_commit uninstall",
+    "python3 -mpre-commit uninstall",
+]
+
+
+@pytest.mark.parametrize("command", PYTHON_DASH_M_PRECOMMIT_UNINSTALL)
+def test_mutation_n10_python_dash_m_pre_commit_uninstall_is_denied(
+    command: str,
+) -> None:
+    decision = _decide(command)
+    assert decision.permission == "deny", command
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# PowerShell backslash paths to git.exe must deny the same way a forward
+# slash or a bare basename already does -- PowerShell's own escape
+# character is the backtick, not the backslash, so a backslash there is
+# an ordinary path separator, never dropped the way bash would drop it.
+
+POWERSHELL_BACKSLASH_GIT_PATHS = [
+    '& "C:\\Program Files\\Git\\cmd\\git.exe" commit --no-verify -m x',
+    ".\\git.exe commit --no-verify",
+    "C:\\PROGRA~1\\Git\\cmd\\git.exe commit --no-verify -m x",
+]
+
+
+@pytest.mark.parametrize("command", POWERSHELL_BACKSLASH_GIT_PATHS)
+def test_powershell_backslash_path_to_git_exe_is_denied(command: str) -> None:
+    decision = _decide(command, tool="PowerShell")
+    assert decision.permission == "deny", command
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# A command line can define more than one ``-c alias....`` on git's own
+# command line at once; the one actually invoked, not only the first one
+# written, has to be checked.
+def test_second_dash_c_alias_assignment_on_the_same_line_is_denied() -> None:
+    decision = _decide("git -c alias.x=status -c alias.ci='commit --no-verify' ci -m x")
+    assert decision.permission == "deny"
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# --- git is only read as the program being run when it is actually in
+# command position -- tokens[0], or reached from there through nothing but
+# a leading assignment or a transparent wrapper's own flags -- never by
+# finding a token that merely names "git" anywhere else on the line, such
+# as a path argument whose last component happens to be called "git".
+
+GIT_NAMED_PATH_ARGUMENTS_STAY_ALLOWED = [
+    "git format-patch -n origin/develop",
+    "git check-ignore -n -v x",
+    "git lfs ls-files -n",
+    "uv run pytest -n auto tests/git tests/core",
+    "grep -rn pattern vendor/git src",
+    "ls ~/src/git docs -n",
+]
+
+
+@pytest.mark.parametrize("command", GIT_NAMED_PATH_ARGUMENTS_STAY_ALLOWED)
+def test_git_as_a_path_component_is_not_read_as_the_program(command: str) -> None:
+    assert _decide(command).permission is None, command
+
+
+def test_powershell_cmdlet_parameter_is_not_read_as_a_bundled_short_flag() -> None:
+    command = "Start-Process git -ArgumentList 'lfs','pull' -NoNewWindow"
+    assert _decide(command, tool="PowerShell").permission is None
+
+
+# --- N1: hook_fences unions the raw command text with its ANSI-C-decoded
+# form, and both halves of that union carry their own weight -- dropping
+# either one misses a real bypass the other one alone would have caught.
+
+
+def test_mutation_n1_decoded_text_needed_raw_alone_misses_it() -> None:
+    """``--no-verify`` written as a whole, unquoted ANSI-C string
+    (``$'--no-verify'``) is not the literal token ``--no-verify`` until
+    decoded: read raw, with no ANSI-C awareness, the leading ``$`` glues
+    onto the quoted content, so only the decoded variant tokenises it as
+    the flag on its own. Returning only the raw text from
+    ``hook_fences._variants`` must turn this red."""
+    decision = _decide("git commit -m x $'--no-verify'")
+    assert decision.permission == "deny"
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+def test_mutation_n1_raw_text_needed_decoded_alone_misses_it() -> None:
+    """An ANSI-C string holding an *escaped* quote (``$'it\\'s ...'``) is,
+    once correctly decoded, one inert quoted argument with no real flag in
+    it at all. Read without any ANSI-C awareness, a bash-style tokeniser
+    closes the quote early at the backslash instead -- the same backslash
+    ANSI-C quoting reads as an escaped, still-open quote -- which spills
+    the rest of the text, ``--no-verify`` included, out as bare, unquoted
+    tokens: a misreading, but one that still lands on the side of denying
+    rather than letting a real bypass through unnoticed. Returning only
+    the decoded text from ``hook_fences._variants`` must turn this red."""
+    decision = _decide("git commit -m $'it\\'s --no-verify fine'")
+    assert decision.permission == "deny"
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# --- N3: --attr-source takes a separate value the same way --config-env
+# does, even when that value is itself spelled like a git subcommand.
+def test_mutation_n3_attr_source_value_spelled_like_a_subcommand() -> None:
+    decision = _decide("git --attr-source log commit --no-verify")
+    assert decision.permission == "deny"
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# --- N9: a hooks-dir substitution with part of its own text spelled out
+# in ANSI-C hex escapes is read the same way the plain, literal spelling
+# already is -- checked against the decoded text alongside the raw
+# command, not only the raw one.
+def test_mutation_n9_hooks_dir_target_hidden_in_ansi_c_quoting() -> None:
+    decision = _decide("rm -rf $(git rev-parse --git-path $'\\x68ooks')")
+    assert decision.permission == "deny"
+    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+
+
+# --- Must stay allowed: a corpus of ordinary, legitimate commands (120
+# inputs: 98 Bash, 22 PowerShell) stays silent except one pre-existing
 # false positive this fence already had and this change does not touch:
 # ``git log -S 'core.hooksPath' --oneline`` is denied -- a textual
 # `core.hooksPath` match inside a `git log -S` search string, not a real
@@ -395,6 +540,17 @@ LEGIT_BASH = [
     "git commit -vm 'verbose'",
     "git commit -m 'Skip=1 in docs'",
     "git config alias.amend 'commit --amend --no-edit'",
+    # A git subcommand this floor did not yet know by name reads any `-n`
+    # on its line as a possible bundled `--no-verify`, the fallback meant
+    # for a custom alias; each of these six names a real git subcommand
+    # (or a path whose last component happens to spell "git") that takes
+    # its own, unrelated `-n`.
+    "git format-patch -n origin/develop",
+    "git check-ignore -n -v x",
+    "git lfs ls-files -n",
+    "uv run pytest -n auto tests/git tests/core",
+    "grep -rn pattern vendor/git src",
+    "ls ~/src/git docs -n",
 ]
 
 LEGIT_POWERSHELL = [
@@ -419,6 +575,10 @@ LEGIT_POWERSHELL = [
     "git push -u origin HEAD",
     "$x = git rev-parse HEAD; Write-Output $x",
     "git commit -m \"it's `$'quoted'\"",
+    # A PowerShell cmdlet's own multi-letter parameter, spelled out in
+    # full the way every PowerShell parameter is, never a bundle of
+    # single-letter flags the way a bash short cluster would be.
+    "Start-Process git -ArgumentList 'lfs','pull' -NoNewWindow",
 ]
 
 #: The one pre-existing false positive the LEGIT corpus above still
@@ -440,8 +600,8 @@ def test_legitimate_powershell_corpus_stays_silent(command: str) -> None:
     assert _decide(command, tool="PowerShell").permission is None, command
 
 
-def test_legitimate_corpus_keeps_the_112_of_113_property() -> None:
-    """Exactly one of the 113 legitimate inputs is denied -- the
+def test_legitimate_corpus_keeps_the_119_of_120_property() -> None:
+    """Exactly one of the 120 legitimate inputs is denied -- the
     pre-existing false positive above -- so none of this change's fixes
     added a second one."""
     all_legit = [("Bash", c) for c in LEGIT_BASH] + [

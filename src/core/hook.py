@@ -452,7 +452,7 @@ def _has_word(segment: str, word: str) -> bool:
 
 
 def _consume_inside_quotes(
-    segment: str, i: int, quote: str
+    segment: str, i: int, quote: str, powershell: bool = False
 ) -> tuple[int, Optional[str], bool]:
     """Advance past one unit of *segment* while inside *quote*, starting at
     *i*. Returns ``(new_i, literal_to_append, quote_just_ended)`` --
@@ -462,6 +462,12 @@ def _consume_inside_quotes(
     Split out of :func:`_tokenize_shell_words` to keep that function's own
     branching under the project's complexity limit; the two line-
     continuation and double-quote-escape checks live here instead of inline.
+
+    A backslash is an escape character inside a double-quoted bash argument,
+    but an ordinary path separator in PowerShell, which escapes with a
+    backtick instead -- ``"C:\\Program Files\\Git\\cmd\\git.exe"`` must keep
+    every one of its backslashes for *powershell*, or the path collapses
+    into ``C:Program FilesGitcmdgit.exe``, naming nothing real.
     """
     n = len(segment)
     char = segment[i]
@@ -469,7 +475,7 @@ def _consume_inside_quotes(
         span = pr.line_continuation_length(segment, i)
         if span:
             return i + span, None, False
-        if char == "\\" and i + 1 < n:
+        if char == "\\" and i + 1 < n and not powershell:
             return i + 2, segment[i + 1], False
     if char == quote:
         return i + 1, None, True
@@ -477,7 +483,7 @@ def _consume_inside_quotes(
 
 
 def _consume_quoted_token_char(
-    segment: str, i: int, quote: str, current: list[str]
+    segment: str, i: int, quote: str, current: list[str], powershell: bool = False
 ) -> tuple[int, Optional[str]]:
     """:func:`_consume_inside_quotes`, applied -- appends to *current* in
     place and returns ``(new_i, still_the_same_quote_or_None)``. Folds that
@@ -485,13 +491,13 @@ def _consume_quoted_token_char(
     :func:`_tokenize_shell_words`'s own loop needs, keeping its branching
     under the project's complexity limit.
     """
-    new_i, literal, ended = _consume_inside_quotes(segment, i, quote)
+    new_i, literal, ended = _consume_inside_quotes(segment, i, quote, powershell)
     if literal is not None:
         current.append(literal)
     return new_i, (None if ended else quote)
 
 
-def _tokenize_shell_words(segment: str) -> list[str]:
+def _tokenize_shell_words(segment: str, powershell: bool = False) -> list[str]:
     """Split *segment* into words the way a real shell hands them to argv:
     quotes group characters into one token and are then removed, rather
     than creating a word boundary or disappearing the token altogether.
@@ -532,7 +538,9 @@ def _tokenize_shell_words(segment: str) -> list[str]:
     while i < n:
         char = segment[i]
         if quote is not None:
-            i, quote = _consume_quoted_token_char(segment, i, quote, current)
+            i, quote = _consume_quoted_token_char(
+                segment, i, quote, current, powershell
+            )
             continue
         span = pr.line_continuation_length(segment, i)
         if span:
@@ -550,7 +558,7 @@ def _tokenize_shell_words(segment: str) -> list[str]:
             in_token = True
             i += 1
             continue
-        if char == "\\" and i + 1 < n:
+        if char == "\\" and i + 1 < n and not powershell:
             current.append(segment[i + 1])
             in_token = True
             i += 2
@@ -618,7 +626,17 @@ def _short_cluster_denies_no_verify(letters: str) -> bool:
 
 def _short_dash_token_denies_no_verify(token: str) -> bool:
     """Whether *token* is a single-dash (never ``--``) flag cluster that
-    denies via :func:`_short_cluster_denies_no_verify`."""
+    denies via :func:`_short_cluster_denies_no_verify`.
+
+    Git's own argument parsing bundles short flags the same way whatever
+    shell invoked it, so this reads a token that follows ``git commit`` the
+    same whether the call came from Bash or PowerShell -- a PowerShell
+    cmdlet's own multi-letter parameter (``-NoNewWindow``) is never one of
+    these tokens in the first place, since it belongs to the wrapper
+    running git (``Start-Process``), not to git itself, and command-position
+    tracking (:func:`_git_token_at`) is what keeps such a wrapper's own
+    arguments from being read as git's.
+    """
     return (
         token.startswith("-")
         and not token.startswith("--")
@@ -670,23 +688,34 @@ _GIT_BUILTIN_SUBCOMMANDS: Final = frozenset(
         "branch",
         "bundle",
         "cat-file",
+        "check-attr",
+        "check-ignore",
+        "check-ref-format",
         "checkout",
+        "cherry",
         "cherry-pick",
         "citool",
         "clean",
         "clone",
+        "column",
         "commit",
+        "commit-graph",
         "commit-tree",
         "config",
         "count-objects",
         "credential",
         "describe",
         "diff",
+        "diff-files",
+        "diff-index",
+        "diff-tree",
         "difftool",
         "fast-export",
         "fast-import",
         "fetch",
         "filter-branch",
+        "for-each-ref",
+        "format-patch",
         "fsck",
         "gc",
         "grep",
@@ -696,6 +725,7 @@ _GIT_BUILTIN_SUBCOMMANDS: Final = frozenset(
         "index-pack",
         "init",
         "instaweb",
+        "lfs",
         "log",
         "ls-files",
         "ls-remote",
@@ -703,20 +733,27 @@ _GIT_BUILTIN_SUBCOMMANDS: Final = frozenset(
         "maintenance",
         "merge",
         "merge-base",
+        "merge-file",
+        "merge-tree",
         "mergetool",
+        "mktree",
         "mv",
+        "name-rev",
         "notes",
         "pack-objects",
+        "pack-refs",
         "prune",
         "pull",
         "push",
         "range-diff",
+        "read-tree",
         "rebase",
         "reflog",
         "remote",
         "repack",
         "replace",
         "request-pull",
+        "rerere",
         "reset",
         "restore",
         "rev-list",
@@ -726,16 +763,22 @@ _GIT_BUILTIN_SUBCOMMANDS: Final = frozenset(
         "send-email",
         "shortlog",
         "show",
+        "show-branch",
         "show-ref",
         "sparse-checkout",
+        "stage",
         "stash",
         "status",
+        "stripspace",
         "submodule",
+        "subtree",
         "switch",
         "symbolic-ref",
         "tag",
+        "unpack-objects",
         "update-index",
         "update-ref",
+        "update-server-info",
         "var",
         "verify-commit",
         "verify-pack",
@@ -760,6 +803,89 @@ def _is_git_token(token: str) -> bool:
     return _program_basename(token) == "git"
 
 
+#: Single words that hand control straight to the command that follows,
+#: with no argument of their own that a later word could be mistaken for --
+#: ``time``/``nohup``/``sudo``/``command``/``npx``/``uvx`` each just run
+#: whatever comes next.
+_TRANSPARENT_PREFIX_WORDS: Final = frozenset(
+    {"time", "nohup", "sudo", "command", "npx", "uvx"}
+)
+
+#: Words that run the rest of the line but first consume one option of
+#: their own with a value -- `timeout 60 <command>`.
+_TRANSPARENT_PREFIX_WORDS_WITH_ARG: Final = frozenset({"timeout"})
+
+
+def _skip_dash_prefixed(tokens: list[str], i: int) -> int:
+    """*i*, advanced past every immediately-following token that starts
+    with ``-`` -- a generic, conservative skip over a wrapper's own flags
+    (``xargs -I{}``, ``uv run --no-project``) good enough to find where its
+    command argument starts, without modelling each flag's own arity."""
+    while i < len(tokens) and tokens[i].startswith("-"):
+        i += 1
+    return i
+
+
+def _advance_past_one_prefix_layer(tokens: list[str], i: int) -> Optional[int]:
+    """One step of :func:`_git_token_at`'s walk from *i*: past a leading
+    ``NAME=value`` assignment, or a transparent prefix word and its own
+    flags, to the position of the command it hands off to. ``None`` when
+    *i* is not any of these, so the walk has reached the real program."""
+    if i >= len(tokens):
+        return None
+    token = tokens[i]
+    lowered = token.lower()
+    if _ASSIGNMENT_TOKEN.match(token):
+        return i + 1
+    if lowered in _TRANSPARENT_PREFIX_WORDS or lowered == "xargs":
+        return _skip_dash_prefixed(tokens, i + 1)
+    if lowered in _TRANSPARENT_PREFIX_WORDS_WITH_ARG:
+        j = i + 1
+        if j < len(tokens) and not tokens[j].startswith("-"):
+            j += 1
+        return _skip_dash_prefixed(tokens, j)
+    if lowered == "uv" and i + 1 < len(tokens) and tokens[i + 1].lower() == "run":
+        return _skip_dash_prefixed(tokens, i + 2)
+    return None
+
+
+def _git_token_at(tokens: list[str]) -> Optional[int]:
+    """The index of the token *tokens* actually runs as the ``git`` program,
+    found only in *command position* -- ``tokens[0]``, or reached from
+    there through nothing but a leading assignment or a transparent prefix
+    word's own flags (:func:`_advance_past_one_prefix_layer`, looped for
+    ``nohup env git ...``-style stacking) -- never by scanning every token
+    for one that merely *names* git somewhere in its text.
+
+    A path argument that happens to end in a component called ``git``
+    (``vendor/git``, ``~/src/git``, ``tests/git`` in ``uv run pytest -n
+    auto tests/git``) is not in command position and must not be read as
+    if it invoked git at all -- the walk above stops the moment it reaches
+    a word that is neither an assignment nor a recognised prefix, rather
+    than falling through to a search that would find such a path anywhere
+    in the rest of the line.
+
+    ``find ... -exec git ... \\;`` is the one shape this does not reach by
+    walking from position 0 at all (``find``'s own leading options vary too
+    much to model here) -- checked separately: the token right after a
+    literal ``-exec``/``-execdir``, wherever one appears, is also a
+    candidate.
+    """
+    i = 0
+    while True:
+        if i < len(tokens) and _is_git_token(tokens[i]):
+            return i
+        nxt = _advance_past_one_prefix_layer(tokens, i)
+        if nxt is None or nxt == i:
+            break
+        i = nxt
+    for idx, tok in enumerate(tokens):
+        if tok in ("-exec", "-execdir") and idx + 1 < len(tokens):
+            if _is_git_token(tokens[idx + 1]):
+                return idx + 1
+    return None
+
+
 def _git_subcommand(tokens: list[str]) -> Optional[str]:
     """The git subcommand *tokens* actually invokes -- the first non-option
     token after ``git`` and git's own global options.
@@ -781,9 +907,8 @@ def _git_subcommand(tokens: list[str]) -> Optional[str]:
     the literal text ``git``: ``git.exe``, ``/usr/bin/git`` and
     PowerShell's ``& git.exe ...`` all name the same binary.
     """
-    try:
-        idx = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
-    except StopIteration:
+    idx = _git_token_at(tokens)
+    if idx is None:
         return None
     i = idx + 1
     while i < len(tokens):
@@ -807,7 +932,7 @@ def _is_no_verify_long_flag(token: str) -> bool:
     return _NO_VERIFY_FULL.startswith(lowered)
 
 
-def _denies_no_verify(segment: str) -> bool:
+def _denies_no_verify(segment: str, powershell: bool = False) -> bool:
     """``--no-verify`` (or its unambiguous prefix) on commit/push/merge/
     rebase/cherry-pick/am/revert, or `-n` -- alone or bundled into a short-
     flag cluster like ``-an``/``-nm``/``-anm`` -- on ``commit`` specifically,
@@ -828,7 +953,7 @@ def _denies_no_verify(segment: str) -> bool:
     rather than by quoting (:func:`_tokens_eligible_for_flag_matching`), so
     `-m "x -n"` stays an ordinary commit either way.
     """
-    tokens = _tokenize_shell_words(segment)
+    tokens = _tokenize_shell_words(segment, powershell)
     subcommand = _git_subcommand(tokens)
     if subcommand is None:
         return False
@@ -845,7 +970,7 @@ def _denies_no_verify(segment: str) -> bool:
     return any(_short_dash_token_denies_no_verify(tok) for tok in scan_tokens)
 
 
-def _denies_hooks_path_config(segment: str) -> bool:
+def _denies_hooks_path_config(segment: str, powershell: bool = False) -> bool:
     """``git -c core.hooksPath=…`` or ``git config [--global] core.hooksPath``,
     or editing ``core.hooksPath`` out of ``.git/config`` directly -- a ``sed
     -i`` targeting the file never has to spell ``core.``, so a bare
@@ -865,11 +990,13 @@ def _denies_hooks_path_config(segment: str) -> bool:
         lowered
         if runs_code
         else " ".join(
-            _tokens_eligible_for_flag_matching(_tokenize_shell_words(segment))
+            _tokens_eligible_for_flag_matching(
+                _tokenize_shell_words(segment, powershell)
+            )
         ).lower()
     )
     if "core.hookspath" in outside_messages and _has_word(segment, "git"):
-        return not _reads_hooks_path_only(segment)
+        return not _reads_hooks_path_only(segment, powershell)
     return "hookspath" in lowered and bool(_GIT_CONFIG_FILE_PATTERN.search(segment))
 
 
@@ -895,13 +1022,15 @@ _GIT_CONFIG_READ_OPTIONS: Final = frozenset(
 _GIT_CONFIG_READ_SUBCOMMANDS: Final = frozenset({"get"})
 
 
-def _reads_hooks_path_only(segment: str) -> bool:
+def _reads_hooks_path_only(segment: str, powershell: bool = False) -> bool:
     """Whether *segment* is ``git config`` reading ``core.hooksPath`` and
     nothing else: no ``-c`` override, no value, no write option."""
-    tokens = _tokenize_shell_words(segment)
+    tokens = _tokenize_shell_words(segment, powershell)
     if _git_subcommand(tokens) != "config":
         return False
-    git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
+    git_at = _git_token_at(tokens)
+    if git_at is None:
+        return False
     config_at = tokens.index("config", git_at)
     if any(
         tok.lower().startswith("core.hookspath") for tok in tokens[git_at:config_at]
@@ -995,18 +1124,20 @@ def _alias_value_skips_hooks(value: str) -> bool:
     return False
 
 
-def _denies_git_config_alias_definition(segment: str) -> bool:
+def _denies_git_config_alias_definition(segment: str, powershell: bool = False) -> bool:
     """``git config alias.<name> <value>``, where *value* itself skips a
     hook -- ``git config alias.ci 'commit --no-verify'`` never reaches
     :func:`_denies_no_verify` at all, since nothing in this segment invokes
     the alias yet."""
-    tokens = _tokenize_shell_words(segment)
+    tokens = _tokenize_shell_words(segment, powershell)
     if _git_subcommand(tokens) != "config":
         return False
+    git_at = _git_token_at(tokens)
+    if git_at is None:
+        return False
     try:
-        git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
         config_at = tokens.index("config", git_at)
-    except (StopIteration, ValueError):
+    except ValueError:
         return False
     args = [tok for tok in tokens[config_at + 1 :] if not tok.startswith("-")]
     if len(args) < 2 or not args[0].lower().startswith("alias."):
@@ -1014,23 +1145,30 @@ def _denies_git_config_alias_definition(segment: str) -> bool:
     return _alias_value_skips_hooks(args[1])
 
 
-def _dash_c_alias_assignment(tokens: list[str]) -> Optional[tuple[str, str]]:
-    """The ``(name, value)`` an inline ``-c alias.<name>=<value>`` sets, if
-    any of *tokens* (starting from ``git``) is one -- the two-word form
-    (``-c alias.ci=...``) and the glued form (``-calias.ci=...``) both."""
+def _dash_c_alias_assignments(tokens: list[str]) -> list[tuple[str, str]]:
+    """Every ``(name, value)`` an inline ``-c alias.<name>=<value>`` sets
+    among *tokens* (starting from ``git``) -- the two-word form (``-c
+    alias.ci=...``) and the glued form (``-calias.ci=...``) both, and every
+    one of them, not only the first: ``git -c alias.x=status -c
+    alias.ci='commit --no-verify' ci`` defines two aliases on the same
+    command line, and the second, not the first, is the one actually
+    invoked."""
+    found: list[tuple[str, str]] = []
     i = 1
     while i < len(tokens):
         tok = tokens[i]
         if tok == "-c" and i + 1 < len(tokens):
             name, sep, value = tokens[i + 1].partition("=")
             if sep and name.lower().startswith("alias."):
-                return name[len("alias.") :].lower(), value
+                found.append((name[len("alias.") :].lower(), value))
             i += 2
             continue
         if tok.startswith("-c") and len(tok) > 2:
             name, sep, value = tok[2:].partition("=")
             if sep and name.lower().startswith("alias."):
-                return name[len("alias.") :].lower(), value
+                found.append((name[len("alias.") :].lower(), value))
+            i += 1
+            continue
         if tok in _GIT_GLOBAL_OPTS_WITH_SEPARATE_ARG:
             i += 2
             continue
@@ -1038,27 +1176,29 @@ def _dash_c_alias_assignment(tokens: list[str]) -> Optional[tuple[str, str]]:
             i += 1
             continue
         break
-    return None
+    return found
 
 
-def _denies_inline_alias_bypass(segment: str) -> bool:
+def _denies_inline_alias_bypass(segment: str, powershell: bool = False) -> bool:
     """``git -c alias.<name>=<value> ...``, where *value* itself skips a
     hook -- denied whether or not the same command line also invokes the
-    alias it just defined."""
-    tokens = _tokenize_shell_words(segment)
-    try:
-        git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
-    except StopIteration:
+    alias it just defined, and whichever ``-c alias....`` assignment on the
+    line is the one that skips a hook, not only the first."""
+    tokens = _tokenize_shell_words(segment, powershell)
+    git_at = _git_token_at(tokens)
+    if git_at is None:
         return False
-    assignment = _dash_c_alias_assignment(tokens[git_at:])
-    return assignment is not None and _alias_value_skips_hooks(assignment[1])
+    assignments = _dash_c_alias_assignments(tokens[git_at:])
+    return any(_alias_value_skips_hooks(value) for _name, value in assignments)
 
 
-def _config_env_alias_assignment(tokens: list[str]) -> Optional[tuple[str, str]]:
-    """The ``(name, envvar)`` an inline ``--config-env[=]alias.<name>=
-    <ENVVAR>`` names, if any of *tokens* (starting from ``git``) is one --
-    the two-word form (``--config-env alias.ci=X``) and the glued one
-    (``--config-env=alias.ci=X``) both."""
+def _config_env_alias_assignments(tokens: list[str]) -> list[tuple[str, str]]:
+    """Every ``(name, envvar)`` an inline ``--config-env[=]alias.<name>=
+    <ENVVAR>`` names among *tokens* (starting from ``git``) -- the two-word
+    form (``--config-env alias.ci=X``) and the glued one
+    (``--config-env=alias.ci=X``) both, and every one of them, not only the
+    first."""
+    found: list[tuple[str, str]] = []
     i = 1
     while i < len(tokens):
         tok = tokens[i]
@@ -1072,7 +1212,7 @@ def _config_env_alias_assignment(tokens: list[str]) -> Optional[tuple[str, str]]
         if value is not None:
             name, sep, envvar = value.partition("=")
             if sep and name.lower().startswith("alias."):
-                return name[len("alias.") :].lower(), envvar
+                found.append((name[len("alias.") :].lower(), envvar))
             i += consumed
             continue
         if tok in _GIT_GLOBAL_OPTS_WITH_SEPARATE_ARG:
@@ -1082,10 +1222,10 @@ def _config_env_alias_assignment(tokens: list[str]) -> Optional[tuple[str, str]]
             i += 1
             continue
         break
-    return None
+    return found
 
 
-def _denies_config_env_alias_bypass(segment: str) -> bool:
+def _denies_config_env_alias_bypass(segment: str, powershell: bool = False) -> bool:
     """``X='commit --no-verify' git --config-env=alias.ci=X ci``:
     ``--config-env`` sets a config key -- here, ``alias.ci`` -- from the
     *environment variable* it names, rather than
@@ -1094,32 +1234,33 @@ def _denies_config_env_alias_bypass(segment: str) -> bool:
     reading the same environment variable's value off a leading assignment
     in this same segment (:func:`hook_fences.leading_assignments`) and
     checking *that* the way :func:`_alias_value_skips_hooks` already checks
-    an ordinary alias body."""
-    tokens = _tokenize_shell_words(segment)
-    try:
-        git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
-    except StopIteration:
+    an ordinary alias body -- for every ``--config-env`` assignment on the
+    line, not only the first."""
+    tokens = _tokenize_shell_words(segment, powershell)
+    git_at = _git_token_at(tokens)
+    if git_at is None:
         return False
-    assignment = _config_env_alias_assignment(tokens[git_at:])
-    if assignment is None:
+    assignments = _config_env_alias_assignments(tokens[git_at:])
+    if not assignments:
         return False
-    _name, envvar = assignment
-    for tok in hook_fences.leading_assignments(tokens[:git_at]):
-        var_name, sep, value = tok.partition("=")
-        if sep and var_name == envvar and _alias_value_skips_hooks(value):
-            return True
+    leading = hook_fences.leading_assignments(tokens[:git_at])
+    for _name, envvar in assignments:
+        for tok in leading:
+            var_name, sep, value = tok.partition("=")
+            if sep and var_name == envvar and _alias_value_skips_hooks(value):
+                return True
     return False
 
 
-def _denies_alias_bypass(segment: str) -> bool:
+def _denies_alias_bypass(segment: str, powershell: bool = False) -> bool:
     """Any shape of a git alias defined to itself skip a hook:
     :func:`_denies_git_config_alias_definition`,
     :func:`_denies_inline_alias_bypass` or
     :func:`_denies_config_env_alias_bypass`."""
     return (
-        _denies_git_config_alias_definition(segment)
-        or _denies_inline_alias_bypass(segment)
-        or _denies_config_env_alias_bypass(segment)
+        _denies_git_config_alias_definition(segment, powershell)
+        or _denies_inline_alias_bypass(segment, powershell)
+        or _denies_config_env_alias_bypass(segment, powershell)
     )
 
 
@@ -1129,41 +1270,31 @@ def _denies_alias_bypass(segment: str) -> bool:
 _PRECOMMIT_OPTIONS_WITH_VALUE: Final = frozenset({"-c", "--config", "--color"})
 
 
-def _precommit_subcommand(tokens: list[str]) -> Optional[str]:
-    """The first positional word pre-commit itself receives in *tokens*
-    (already :func:`_tokenize_shell_words`-tokenised): ``pre-commit``'s own
-    first argument, or ``python -m pre_commit``'s.
-
-    Matching the literal text ``pre-commit uninstall`` against the raw,
-    unquoted segment would miss a quoted argument (``pre-commit
-    'uninstall'``), a backslash-split one (``pre-commit unins\\tall``, a
-    literal backslash-t, not a tab -- outside quotes that is just the
-    letter ``t`` with the backslash dropped, the same rule
-    :func:`_tokenize_shell_words` already applies) and an intervening
-    option with its own value (``pre-commit --color never uninstall``),
-    none of which contain that exact substring. Tokenising first and
-    walking past pre-commit's own options reads all three the way
-    pre-commit's own argument parser would.
-    """
-    i = 0
+def _precommit_subcommand_at(tokens: list[str], i: int) -> Optional[str]:
+    """The subcommand pre-commit would read if its own program -- ``pre-
+    commit``/``pre_commit``, or ``python -m pre_commit`` -- started at
+    *i* in *tokens*: the first positional word after it and its own
+    options, walked the way pre-commit's own argument parser would
+    (:data:`_PRECOMMIT_OPTIONS_WITH_VALUE`). ``None`` when *i* is not one
+    of those program spellings at all, or when none follows."""
     n = len(tokens)
-    start: Optional[int] = None
-    while i < n:
-        program = os.path.basename(tokens[i].replace("\\", "/")).lower()
-        program = program.removesuffix(".exe")
-        if program in ("pre-commit", "pre_commit"):
-            start = i + 1
-            break
-        if (
-            re.match(r"^(python[0-9.]*|py)$", program)
-            and i + 2 < n
-            and tokens[i + 1] == "-m"
-            and tokens[i + 2] in ("pre_commit", "pre-commit")
-        ):
+    program = os.path.basename(tokens[i].replace("\\", "/")).lower()
+    program = program.removesuffix(".exe")
+    if program in ("pre-commit", "pre_commit"):
+        start = i + 1
+    elif re.match(r"^(python[0-9.]*|py)$", program) and i + 1 < n:
+        nxt = tokens[i + 1]
+        if nxt == "-m" and i + 2 < n and tokens[i + 2] in ("pre_commit", "pre-commit"):
             start = i + 3
-            break
-        i += 1
-    if start is None:
+        elif (
+            nxt.startswith("-m")
+            and len(nxt) > 2
+            and nxt[2:] in ("pre_commit", "pre-commit")
+        ):
+            start = i + 2
+        else:
+            return None
+    else:
         return None
     j = start
     while j < n:
@@ -1178,8 +1309,34 @@ def _precommit_subcommand(tokens: list[str]) -> Optional[str]:
     return None
 
 
-def _denies_precommit_uninstall(segment: str) -> bool:
-    return _precommit_subcommand(_tokenize_shell_words(segment)) == "uninstall"
+def _denies_precommit_uninstall(segment: str, powershell: bool = False) -> bool:
+    """``pre-commit uninstall``, or ``python -m pre_commit uninstall``,
+    however it is reached.
+
+    Matching the literal text ``pre-commit uninstall`` against the raw,
+    unquoted segment would miss a quoted argument (``pre-commit
+    'uninstall'``), a backslash-split one (``pre-commit unins\\tall``, a
+    literal backslash-t, not a tab -- outside quotes that is just the
+    letter ``t`` with the backslash dropped, the same rule
+    :func:`_tokenize_shell_words` already applies) and an intervening
+    option with its own value (``pre-commit --color never uninstall``),
+    none of which contain that exact substring.
+
+    A package name passed as the *value* of an earlier wrapper's own flag
+    reads exactly like the real program otherwise: ``uvx --from pre-commit
+    pre-commit uninstall``, ``uv run --with pre-commit pre-commit
+    uninstall``, ``uv tool run --from pre-commit pre-commit uninstall``,
+    ``pipx run --spec pre-commit pre-commit uninstall`` and ``npx -p
+    pre-commit pre-commit uninstall`` each name ``pre-commit`` twice -- once
+    as the value a flag takes, once as the program actually run -- so every
+    position in the line where a pre-commit program spelling appears is
+    tried as a possible starting point, and this denies if *any* of them
+    reaches ``uninstall``, not only the first.
+    """
+    tokens = _tokenize_shell_words(segment, powershell)
+    return any(
+        _precommit_subcommand_at(tokens, i) == "uninstall" for i in range(len(tokens))
+    )
 
 
 def _writing_redirect_targets(segment: str) -> list[str]:
@@ -1450,7 +1607,10 @@ def _export_candidate_bypasses_hooks(token: str) -> bool:
 
 
 def _update_export_tracking(
-    stripped: str, exported_skip_var: bool, auto_export: bool
+    stripped: str,
+    exported_skip_var: bool,
+    auto_export: bool,
+    powershell: bool = False,
 ) -> tuple[bool, bool]:
     """The next ``(exported_skip_var, auto_export)`` state for one segment
     *stripped* -- split out of :func:`_bypasses_hook_floor_bash` to keep
@@ -1463,7 +1623,7 @@ def _update_export_tracking(
     auto-export is in effect, each turn *exported_skip_var* on for the rest
     of the scan; it is never turned back off, the same as the single flag
     this replaced."""
-    tokens = _tokenize_shell_words(stripped)
+    tokens = _tokenize_shell_words(stripped, powershell)
     exported_now = _segment_exported_assignments(tokens)
     if exported_now:
         if any(_export_candidate_bypasses_hooks(tok) for tok in exported_now):
@@ -1671,8 +1831,9 @@ def _resolved_dirs_for_command(command: str, cwd: str) -> frozenset[str]:
     return frozenset()
 
 
-def _bypasses_hook_floor_bash(command: str, cwd: str) -> bool:
-    """Scan every segment a Bash call will actually run.
+def _bypasses_hook_floor_bash(command: str, cwd: str, powershell: bool = False) -> bool:
+    """Scan every segment a Bash -- or a wrapper's own inner body, bash or
+    PowerShell -- call will actually run.
 
     :func:`~core.permission_rules.segments_with_leading_operator` is
     quote-aware and splits on ``&&``, ``;``, ``|``, ``(``/``)`` and command
@@ -1742,16 +1903,16 @@ def _bypasses_hook_floor_bash(command: str, cwd: str) -> bool:
         # `export`/`declare -x`/`typeset -x`, or `set -a`'s
         # auto-export -- see :func:`_update_export_tracking`.
         exported_skip_var, auto_export = _update_export_tracking(
-            stripped, exported_skip_var, auto_export
+            stripped, exported_skip_var, auto_export, powershell
         )
 
         if (
-            _denies_no_verify(segment)
-            or _denies_hooks_path_config(segment)
+            _denies_no_verify(segment, powershell)
+            or _denies_hooks_path_config(segment, powershell)
             or _denies_env_skip(segment)
             or (exported_skip_var and _has_word(segment, "git"))
-            or _denies_precommit_uninstall(segment)
-            or _denies_alias_bypass(segment)
+            or _denies_precommit_uninstall(segment, powershell)
+            or _denies_alias_bypass(segment, powershell)
             or _denies_hooks_dir_mutation(segment, resolved_dirs, cwd)
         ):
             return True
@@ -1800,7 +1961,7 @@ def _bypasses_hook_floor_edit(tool_input: dict[str, Any], cwd: str) -> bool:
     return any(_mentions_resolved_dir([p], resolved_dirs, cwd) for p in paths)
 
 
-def _denies_floor_fences(segment: str) -> bool:
+def _denies_floor_fences(segment: str, powershell: bool = False) -> bool:
     """The fences that read one already-unwrapped segment entirely on its
     own, with no cross-segment state: ``--no-verify``, ``SKIP=``/
     ``DRUNKEN_NO_REGISTERED_PROJECTS=``/``GIT_CONFIG_*``, ``pre-commit
@@ -1818,11 +1979,11 @@ def _denies_floor_fences(segment: str) -> bool:
     list), so they stay on the direct, top-level scan only.
     """
     return (
-        _denies_no_verify(segment)
+        _denies_no_verify(segment, powershell)
         or _denies_env_skip(segment)
-        or _denies_precommit_uninstall(segment)
-        or _denies_hooks_path_config(segment)
-        or _denies_alias_bypass(segment)
+        or _denies_precommit_uninstall(segment, powershell)
+        or _denies_hooks_path_config(segment, powershell)
+        or _denies_alias_bypass(segment, powershell)
     )
 
 
@@ -1832,7 +1993,7 @@ def _bypasses_hook_floor_via_wrappers(command: str, powershell: bool) -> bool:
     its ANSI-C-decoded form itself), crosses one of
     :func:`_denies_floor_fences`."""
     return any(
-        _denies_floor_fences(segment)
+        _denies_floor_fences(segment, powershell)
         for _operator, segment, _words in hook_fences.segments(command, powershell)
     )
 
@@ -1855,7 +2016,7 @@ def _bypasses_hook_floor_via_inner_lines(
     that inner body exactly the way it would read a top-level command.
     """
     return any(
-        _bypasses_hook_floor_bash(line, cwd)
+        _bypasses_hook_floor_bash(line, cwd, powershell)
         for line in hook_fences.inner_lines(command, powershell)
     )
 

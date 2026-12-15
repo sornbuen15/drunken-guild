@@ -129,6 +129,46 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   30 s, now slower than before this round, in both old and new) running past a length cap that does
   not exist yet; `include.path`/`HOME`/`XDG_CONFIG_HOME`/`GIT_CONFIG_SYSTEM` indirection, `python -c
   "import subprocess; ..."`, `cmd /c set SKIP=...`, and `make commit SKIP=ruff`.
+- **DG-601, round 3 (2026-12-15): a third adversarial review found a regression and five further
+  bypasses, plus seven new false positives round 2's own fixes introduced.** The regression:
+  `pre-commit uninstall` behind an earlier wrapper flag's own value (`uvx --from pre-commit
+  pre-commit uninstall`, `uv run --with pre-commit pre-commit uninstall`, `uv tool run --from
+  pre-commit pre-commit uninstall`, `pipx run --spec pre-commit pre-commit uninstall`, `npx -p
+  pre-commit pre-commit uninstall`) stopped at the *first* word spelled `pre-commit` in the line,
+  which was the flag's value, not the program actually run -- fixed by trying every position where
+  a `pre-commit`/`pre_commit`/`python -m pre_commit` spelling appears, denying if any of them
+  reaches `uninstall`. Also fixed: a PowerShell path to `git.exe` (`& "C:\Program Files\Git\cmd\
+  git.exe" commit --no-verify`, `.\git.exe commit --no-verify`, an 8.3 short name) was silent
+  because the tokeniser dropped every backslash as a bash-style escape -- PowerShell's own escape
+  character is the backtick, not the backslash, so a backslash there is kept as an ordinary path
+  character now, for the `PowerShell` tool only; a second `-c alias....=` assignment on the same
+  `git` command line (`git -c alias.x=status -c alias.ci='commit --no-verify' ci`) was never
+  checked, only the first -- every assignment on the line is checked now, the inline and the
+  `--config-env` form both; and `git` is read as the program actually being run only when it is in
+  *command position* (`tokens[0]`, or reached from there through nothing but a leading assignment
+  or a short, fixed set of transparent wrapper words and their own flags, plus `find ...
+  -exec`/`-execdir` as a separate case) -- not by finding a token that merely names "git" anywhere
+  in the line, which had been misreading a path argument ending in a component called `git`
+  (`vendor/git`, `tests/git`, `~/src/git`) as if it invoked git, and a git subcommand missing from
+  this floor's own list (`format-patch`, `check-ignore`, `lfs`, and others) as a possible custom
+  alias, each denying on an unrelated `-n` nearby; a PowerShell cmdlet's own multi-letter parameter
+  (`Start-Process git -ArgumentList ... -NoNewWindow`) was, for the same reason, briefly misread as
+  a bundled `-n` too, before the command-position fix above made the check never reach it at all.
+  All fixed and tested (`tests/test_dg601_adversarial_review.py`), the mutation proof included for
+  the raw-and-decoded union inside `hook_fences` (a case needing only the decoded half, and a case
+  needing only the raw one -- a misreading that still lands on denying rather than missing a real
+  bypass), `--attr-source`'s separate value, the decoded form of the `.git/hooks`-substitution
+  check, and `python -m pre_commit`'s glued (`-mpre_commit`) spelling.
+- **Known limits DG-601 round 3 leaves standing, each a later ticket's scope:** a `#` comment
+  containing an apostrophe (`# don't do this`) can shift what the rest of the line reads as quoted;
+  an alias body that itself runs a `!`-prefixed shell command, or names a second alias, is not
+  followed through; `builtin`/`command`/`!`/`else`/`function`/`local`/`+=`/`set -ea` export
+  tracking is not read the way a plain `export`/`declare -x` already is; quote state after a
+  comment holding an apostrophe, or after a heredoc, can be left wrong for the rest of the line;
+  `git submodule foreach`, `git rebase -x`, and `git bisect run` each hand a command to a shell of
+  their own that this floor does not read inside; `$"..."` locale quoting and `${env:SKIP}`
+  indirection are not decoded; `cmd /c "set SKIP=..."` is not read as setting an environment
+  variable the way a bash `export`/PowerShell `$env:` assignment already is.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
