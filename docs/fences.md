@@ -92,6 +92,43 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   committed `Makefile`, a `.gitconfig` this repository does not track) is never read, only one
   spelled out in the command line itself; `core.hooksPath` read through `$env:` indirection or a
   PowerShell profile is not read either.
+- **DG-601, round 2 (2026-12-15): an adversarial review ran `decide()` over roughly 540 inputs
+  against the PR head and the pre-DG-601 baseline and found the ANSI-C decode above was itself a
+  regression, plus five further bypasses.** `decode_ansi_c_quotes` matched `$'...'` anywhere in the
+  raw text with no regard for whether it was already inside an ordinary `'...'`/`"..."` quote --
+  `git commit -m 'price in $' --no-verify -m "it's"` has a `'` right after the `$` that is the
+  *closing* quote of `'price in $'`, not the start of ANSI-C quoting, and the old regex swallowed
+  real command text looking for the next unrelated `'`, hiding a `--no-verify`/`SKIP=`/
+  `pre-commit uninstall` (via the hook-bypass fence) or a merge/push/stdin redirect (via the same
+  decode inside `hook_fences._segments`) that the pre-DG-601 baseline correctly denied. Fixed by
+  making the decode itself track which quote, if any, is open (only `$'` reached with none open
+  starts ANSI-C quoting), restricting it to bash-family tools (PowerShell's `$'` means nothing and
+  is never decoded), and running every affected check over the raw text *and* the decoded text,
+  denying if either does, rather than only the decoded one.
+  Also fixed: a `git commit` short-flag cluster is now read letter by letter, so a glued value
+  (`-nm'wip 1'` -> `-nmwip 1` once tokenised) no longer hides a bundled `-n`; the `git` program is
+  found by basename, not the literal token `git`, so `git.exe`, `/usr/bin/git`, a quoted full path
+  and PowerShell's `& git.exe ...` all read as the same binary; `--config-env`/`--attr-source` are
+  read as git global options that take a separate value, the same as `-c`/`--git-dir`; a git
+  subcommand this floor does not recognise as one of git's own (a frozen, non-exhaustive list of
+  git's porcelain and common plumbing) gets the same `--no-verify`/bare-`-n` check a real
+  `commit`/`push`/... already gets, since it might be a custom alias that expands to one; and the
+  full, stateful bash check (not only the flat per-segment scan) now runs on every line a wrapper
+  hides, so `bash -c 'export SKIP=ruff; git commit -m x'`, a bare `export SKIP` after an earlier
+  plain assignment, and `export`/`declare -x` inside a brace group or an `if`/`then` are all read
+  the way the top-level command already was. All fixed and tested
+  (`tests/test_dg601_adversarial_review.py`), each with a mutation (a piece of the fix temporarily
+  removed, confirmed red, then restored) proving the test actually depends on it.
+- **DG-607 (not fixed in DG-601, by design -- a follow-up ticket's scope):** `git commit -F -m
+  --no-verify`/`--file`; `git config set alias...`; `bash -c --`, `-euxc`, `env -S`, busybox/fish,
+  `powershell -Comm`/a positional script argument/`-EncodedCommand`; PowerShell backtick escapes,
+  `iex`/`Invoke-Expression`, `Set-Item env:`/`New-Item -Path Env:`/`[Environment]::
+  SetEnvironmentVariable`, `$env:` read inside a `powershell -Command` argument rather than at the
+  top level, `Start-Process`/`Set-Alias`/`& (gcm git)`; command substitution, a bare shell variable
+  (`$a`), brace expansion, `$"..."` locale quoting; a 200 KB command (~2.3 s) or a 1 MB one (over
+  30 s, now slower than before this round, in both old and new) running past a length cap that does
+  not exist yet; `include.path`/`HOME`/`XDG_CONFIG_HOME`/`GIT_CONFIG_SYSTEM` indirection, `python -c
+  "import subprocess; ..."`, `cmd /c set SKIP=...`, and `make commit SKIP=ruff`.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule

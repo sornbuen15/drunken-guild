@@ -584,23 +584,183 @@ def _tokens_eligible_for_flag_matching(tokens: list[str]) -> list[str]:
     return eligible
 
 
-#: A short-flag cluster: one dash, then only letters -- `-an`, `-nm`, `-am`.
-#: Deliberately excludes `--` long options and anything with `=`, so it never
-#: collides with the long-flag check below.
-_SHORT_FLAG_CLUSTER: Final = re.compile(r"^-[A-Za-z]+$")
+#: `git commit` short flags that consume the rest of their own cluster as a
+#: value -- `-m`essage, `-F`ile, `-C`ommit (reuse), `-c`ommit (reuse+edit),
+#: `-t`emplate. Letters only, case kept exactly as git spells them: `-C`
+#: and `-c` are two different flags.
+_COMMIT_VALUE_TAKING_LETTERS: Final = frozenset({"m", "F", "C", "c", "t"})
+
+
+def _short_cluster_denies_no_verify(letters: str) -> bool:
+    """Whether a short-flag cluster (the dash already stripped by the
+    caller) denies on ``git commit``: an ``n`` appearing before the first
+    value-taking letter (:data:`_COMMIT_VALUE_TAKING_LETTERS`, each of
+    which consumes the rest of the cluster as its own value, the same way
+    a bare ``-m`` consumes a message) means ``-n`` -- ``--no-verify``'s own
+    short form -- is one of the flags bundled in.
+
+    DG-601 adversarial review B1: the previous check required the *whole*
+    token to be bare letters, which a glued
+    value defeats the moment it stops being all letters --
+    ``-nm'wip 1'`` tokenises to one token, ``-nmwip 1`` (quotes stripped,
+    content joined on), and a space and digit in there make the
+    all-letters regex simply not match at all, so ``-anm'wip: 1'``,
+    ``-nmwip:1`` and ``-qnm.`` were silent the same way. Reading the
+    cluster letter by letter instead needs no such requirement: it stops
+    at the first value-taking letter it finds, whatever glued value
+    follows that letter.
+    """
+    for char in letters:
+        if char.lower() == "n":
+            return True
+        if char in _COMMIT_VALUE_TAKING_LETTERS:
+            return False
+    return False
+
+
+def _short_dash_token_denies_no_verify(token: str) -> bool:
+    """Whether *token* is a single-dash (never ``--``) flag cluster that
+    denies via :func:`_short_cluster_denies_no_verify`."""
+    return (
+        token.startswith("-")
+        and not token.startswith("--")
+        and _short_cluster_denies_no_verify(token[1:])
+    )
+
 
 #: git's own global options that consume a separate following token --
 #: `-C <dir>`, `-c <key=val>`, and the long spellings when given as two
 #: words rather than `--opt=value` (which is already one self-contained
 #: token and needs no special handling). Needed to walk past them when
-#: finding the actual subcommand; see :func:`_git_subcommand`.
+#: finding the actual subcommand; see :func:`_git_subcommand`. DG-601
+#: adversarial review B4 adds `--config-env` and `--attr-source`: both take
+#: a separate value the same way `-c`/`--git-dir` do, and without them here
+#: `git --config-env user.name=HOME commit --no-verify` and `git
+#: --attr-source HEAD commit --no-verify` both mis-walk, reading
+#: `user.name=HOME`/`HEAD` as the subcommand and never reaching `commit` at
+#: all.
 _GIT_GLOBAL_OPTS_WITH_SEPARATE_ARG: Final = (
     "-C",
     "-c",
     "--git-dir",
     "--work-tree",
     "--namespace",
+    "--config-env",
+    "--attr-source",
 )
+
+#: git's own subcommands -- porcelain and the common plumbing an operator
+#: or a script might actually type -- not exhaustive, but every subcommand
+#: *not* in this set is read as a possible alias (DG-601 adversarial review
+#: B5): `git ci --no-verify`, where `alias.ci = commit`, skips a hook
+#: exactly the way `git commit --no-verify` does once the alias expands,
+#: and nothing in the command line itself says `ci` is not a real git verb.
+#: A subcommand this floor does not recognise gets the same
+#: `--no-verify`/bare-`-n` check `commit`/`push`/... already get
+#: (:func:`_denies_no_verify`), rather than the benefit of the doubt --
+#: greedy on purpose, the same trade-off the rest of this module's deny
+#: side makes: a false positive on some obscure or very new git subcommand
+#: this set has not caught up with costs a prompt, not a lockout.
+_GIT_BUILTIN_SUBCOMMANDS: Final = frozenset(
+    {
+        "add",
+        "am",
+        "annotate",
+        "apply",
+        "archive",
+        "bisect",
+        "blame",
+        "branch",
+        "bundle",
+        "cat-file",
+        "checkout",
+        "cherry-pick",
+        "citool",
+        "clean",
+        "clone",
+        "commit",
+        "commit-tree",
+        "config",
+        "count-objects",
+        "credential",
+        "describe",
+        "diff",
+        "difftool",
+        "fast-export",
+        "fast-import",
+        "fetch",
+        "filter-branch",
+        "fsck",
+        "gc",
+        "grep",
+        "gui",
+        "hash-object",
+        "help",
+        "index-pack",
+        "init",
+        "instaweb",
+        "log",
+        "ls-files",
+        "ls-remote",
+        "ls-tree",
+        "maintenance",
+        "merge",
+        "merge-base",
+        "mergetool",
+        "mv",
+        "notes",
+        "pack-objects",
+        "prune",
+        "pull",
+        "push",
+        "range-diff",
+        "rebase",
+        "reflog",
+        "remote",
+        "repack",
+        "replace",
+        "request-pull",
+        "reset",
+        "restore",
+        "rev-list",
+        "rev-parse",
+        "revert",
+        "rm",
+        "send-email",
+        "shortlog",
+        "show",
+        "show-ref",
+        "sparse-checkout",
+        "stash",
+        "status",
+        "submodule",
+        "switch",
+        "symbolic-ref",
+        "tag",
+        "update-index",
+        "update-ref",
+        "var",
+        "verify-commit",
+        "verify-pack",
+        "verify-tag",
+        "version",
+        "whatchanged",
+        "worktree",
+    }
+)
+
+
+def _program_basename(token: str) -> str:
+    """*token* read as a program name: its directory stripped and a
+    trailing ``.exe`` removed, lower-cased -- so ``git``, ``git.exe``,
+    ``/usr/bin/git`` and a quoted ``"C:/Program Files/Git/cmd/git.exe"``
+    (quotes already removed by the caller's own tokeniser) all read as the
+    same program (DG-601 adversarial review B3)."""
+    return os.path.basename(token.replace("\\", "/")).lower().removesuffix(".exe")
+
+
+def _is_git_token(token: str) -> bool:
+    return _program_basename(token) == "git"
 
 
 def _git_subcommand(tokens: list[str]) -> Optional[str]:
@@ -619,9 +779,13 @@ def _git_subcommand(tokens: list[str]) -> Optional[str]:
     argument and is skipped on its own -- greedy on purpose, same as the
     rest of this module: skipping too much costs a missed subcommand
     (silence), skipping too little costs a prompt.
+
+    The program itself is found by basename (:func:`_is_git_token`, DG-601
+    B3), not by the literal text ``git``: ``git.exe``, ``/usr/bin/git`` and
+    PowerShell's ``& git.exe ...`` all name the same binary.
     """
     try:
-        idx = next(i for i, tok in enumerate(tokens) if tok.lower() == "git")
+        idx = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
     except StopIteration:
         return None
     i = idx + 1
@@ -649,12 +813,19 @@ def _is_no_verify_long_flag(token: str) -> bool:
 def _denies_no_verify(segment: str) -> bool:
     """``--no-verify`` (or its unambiguous prefix) on commit/push/merge/
     rebase/cherry-pick/am/revert, or `-n` -- alone or bundled into a short-
-    flag cluster like ``-an``/``-nm``/``-anm`` -- on ``commit`` specifically.
+    flag cluster like ``-an``/``-nm``/``-anm`` -- on ``commit`` specifically,
+    or either flag on a subcommand this floor does not recognise as one of
+    git's own (DG-601 adversarial review B5: see
+    :data:`_GIT_BUILTIN_SUBCOMMANDS`) -- a possible alias, which might
+    expand to ``commit`` and skip a hook exactly the way the real spelling
+    does.
 
     Gated on the *actual* git subcommand (see :func:`_git_subcommand`), not
     on the word appearing anywhere in the segment -- `git tag -n`, `git
     branch -n` and `git log -n 3` all take a `-n` that has nothing to do
-    with `--no-verify` and must stay undenied. Tokenised the way a real
+    with `--no-verify` and must stay undenied -- but only once the
+    subcommand is a *recognised* git builtin; an alias this floor has never
+    heard of gets no such benefit of the doubt. Tokenised the way a real
     shell would (:func:`_tokenize_shell_words`), so quoting any argument --
     including the word ``git`` itself -- changes nothing; the one value
     this must not read literally, a `-m` message, is excluded by position
@@ -666,17 +837,16 @@ def _denies_no_verify(segment: str) -> bool:
     if subcommand is None:
         return False
     subcommand_lower = subcommand.lower()
-    if subcommand_lower not in _HOOK_SKIPPING_SUBCOMMANDS:
+    is_builtin = subcommand_lower in _GIT_BUILTIN_SUBCOMMANDS
+    if is_builtin and subcommand_lower not in _HOOK_SKIPPING_SUBCOMMANDS:
         return False
 
     scan_tokens = _tokens_eligible_for_flag_matching(tokens)
     if any(_is_no_verify_long_flag(tok) for tok in scan_tokens):
         return True
-    if subcommand_lower != "commit":
+    if is_builtin and subcommand_lower != "commit":
         return False
-    return any(
-        _SHORT_FLAG_CLUSTER.match(tok) and "n" in tok[1:].lower() for tok in scan_tokens
-    )
+    return any(_short_dash_token_denies_no_verify(tok) for tok in scan_tokens)
 
 
 def _denies_hooks_path_config(segment: str) -> bool:
@@ -735,7 +905,7 @@ def _reads_hooks_path_only(segment: str) -> bool:
     tokens = _tokenize_shell_words(segment)
     if _git_subcommand(tokens) != "config":
         return False
-    git_at = next(i for i, tok in enumerate(tokens) if tok.lower() == "git")
+    git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
     config_at = tokens.index("config", git_at)
     if any(
         tok.lower().startswith("core.hookspath") for tok in tokens[git_at:config_at]
@@ -824,7 +994,7 @@ def _alias_value_skips_hooks(value: str) -> bool:
         rest = tokens[i + 1 :]
         if any(_is_no_verify_long_flag(t) for t in rest):
             return True
-        if any(_SHORT_FLAG_CLUSTER.match(t) and "n" in t[1:].lower() for t in rest):
+        if any(_short_dash_token_denies_no_verify(t) for t in rest):
             return True
     return False
 
@@ -838,7 +1008,7 @@ def _denies_git_config_alias_definition(segment: str) -> bool:
     if _git_subcommand(tokens) != "config":
         return False
     try:
-        git_at = next(i for i, tok in enumerate(tokens) if tok.lower() == "git")
+        git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
         config_at = tokens.index("config", git_at)
     except (StopIteration, ValueError):
         return False
@@ -881,19 +1051,79 @@ def _denies_inline_alias_bypass(segment: str) -> bool:
     invokes the alias it just defined."""
     tokens = _tokenize_shell_words(segment)
     try:
-        git_at = next(i for i, tok in enumerate(tokens) if tok.lower() == "git")
+        git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
     except StopIteration:
         return False
     assignment = _dash_c_alias_assignment(tokens[git_at:])
     return assignment is not None and _alias_value_skips_hooks(assignment[1])
 
 
+def _config_env_alias_assignment(tokens: list[str]) -> Optional[tuple[str, str]]:
+    """The ``(name, envvar)`` an inline ``--config-env[=]alias.<name>=
+    <ENVVAR>`` names, if any of *tokens* (starting from ``git``) is one --
+    the two-word form (``--config-env alias.ci=X``) and the glued one
+    (``--config-env=alias.ci=X``) both (DG-601 adversarial review B5)."""
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        value: Optional[str] = None
+        consumed = 1
+        if tok == "--config-env" and i + 1 < len(tokens):
+            value = tokens[i + 1]
+            consumed = 2
+        elif tok.startswith("--config-env="):
+            value = tok[len("--config-env=") :]
+        if value is not None:
+            name, sep, envvar = value.partition("=")
+            if sep and name.lower().startswith("alias."):
+                return name[len("alias.") :].lower(), envvar
+            i += consumed
+            continue
+        if tok in _GIT_GLOBAL_OPTS_WITH_SEPARATE_ARG:
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        break
+    return None
+
+
+def _denies_config_env_alias_bypass(segment: str) -> bool:
+    """``X='commit --no-verify' git --config-env=alias.ci=X ci`` (DG-601
+    adversarial review B5): ``--config-env`` sets a config key -- here,
+    ``alias.ci`` -- from the *environment variable* it names, rather than
+    from a value given directly on the command line, so the bypass text
+    never appears as a literal argument to ``ci`` at all. Resolved by
+    reading the same environment variable's value off a leading assignment
+    in this same segment (:func:`hook_fences.leading_assignments`) and
+    checking *that* the way :func:`_alias_value_skips_hooks` already checks
+    an ordinary alias body."""
+    tokens = _tokenize_shell_words(segment)
+    try:
+        git_at = next(i for i, tok in enumerate(tokens) if _is_git_token(tok))
+    except StopIteration:
+        return False
+    assignment = _config_env_alias_assignment(tokens[git_at:])
+    if assignment is None:
+        return False
+    _name, envvar = assignment
+    for tok in hook_fences.leading_assignments(tokens[:git_at]):
+        var_name, sep, value = tok.partition("=")
+        if sep and var_name == envvar and _alias_value_skips_hooks(value):
+            return True
+    return False
+
+
 def _denies_alias_bypass(segment: str) -> bool:
-    """Either shape of a git alias defined to itself skip a hook (DG-601
-    B7): :func:`_denies_git_config_alias_definition` or
-    :func:`_denies_inline_alias_bypass`."""
-    return _denies_git_config_alias_definition(segment) or _denies_inline_alias_bypass(
-        segment
+    """Any shape of a git alias defined to itself skip a hook (DG-601 B7,
+    B5): :func:`_denies_git_config_alias_definition`,
+    :func:`_denies_inline_alias_bypass` or
+    :func:`_denies_config_env_alias_bypass`."""
+    return (
+        _denies_git_config_alias_definition(segment)
+        or _denies_inline_alias_bypass(segment)
+        or _denies_config_env_alias_bypass(segment)
     )
 
 
@@ -1181,6 +1411,47 @@ _SET_ALLEXPORT_OFF: Final = re.compile(
     r"^set\s+(?:\+a\b|\+o\s+allexport\b)", re.IGNORECASE
 )
 
+#: Inert grouping or control-flow syntax that can lead a segment without
+#: changing what runs inside it -- a brace *group* (`{ ... ; }`, same
+#: shell, no fork), a subshell (`( ... )`), or `then`/`do` from an
+#: `if`/`while`/`for` this floor does not otherwise model the structure of
+#: (DG-601 adversarial review B7): stripped before reading the leading word
+#: so `{ export SKIP=ruff; }`, `if ...; then export SKIP=ruff; fi` and
+#: `(export SKIP=ruff; ...)` all still read as `export ...`, the word this
+#: check is looking for. A subshell's own export does not really outlive
+#: it in a real shell the way a brace group's does -- treating the two the
+#: same here is deliberately over-inclusive, like every state this module
+#: already carries across segments (the module docstring's own note on
+#: `export` outliving the `;` that follows it): a false positive costs a
+#: prompt, a false negative costs the floor.
+_GROUPING_KEYWORDS: Final = frozenset({"{", "(", "then", "do"})
+
+
+def _strip_leading_grouping_keywords(tokens: list[str]) -> list[str]:
+    while tokens and tokens[0] in _GROUPING_KEYWORDS:
+        tokens = tokens[1:]
+    return tokens
+
+
+def _bare_name_bypasses_hooks(token: str) -> bool:
+    """Whether a *bare* name (no ``=``) exported on its own --
+    ``export SKIP`` after an earlier, plain ``SKIP=ruff`` -- is one of
+    :data:`_HOOK_SKIPPING_ENV_VARS`. Compared case-insensitively, same as
+    :func:`_assignment_bypasses_hooks` (DG-601 adversarial review B7): the
+    mere act of exporting one of these names is the bypass, whatever it was
+    last set to, so no value needs tracing back to an earlier segment."""
+    return token.lower() in (var.lower() for var in _HOOK_SKIPPING_ENV_VARS)
+
+
+def _export_candidate_bypasses_hooks(token: str) -> bool:
+    """:func:`_assignment_bypasses_hooks` for a ``NAME=value`` token,
+    :func:`_bare_name_bypasses_hooks` for a bare ``NAME`` -- the two shapes
+    :func:`_segment_exported_assignments` can hand back (DG-601 adversarial
+    review B7)."""
+    if "=" in token:
+        return _assignment_bypasses_hooks(token)
+    return _bare_name_bypasses_hooks(token)
+
 
 def _update_export_tracking(
     stripped: str, exported_skip_var: bool, auto_export: bool
@@ -1189,15 +1460,17 @@ def _update_export_tracking(
     *stripped* (DG-601 B8) -- split out of
     :func:`_bypasses_hook_floor_bash` to keep that function's own branching
     under the project's complexity limit. ``export``/``declare -x``/
-    ``typeset -x`` (whatever assignment they carry, not only one that leads
-    immediately, so ``export A=1 SKIP=ruff`` is read the same as ``export
-    SKIP=ruff``), or a bare assignment while ``set -a``'s auto-export is in
-    effect, each turn *exported_skip_var* on for the rest of the scan; it is
-    never turned back off, the same as the single flag this replaced."""
+    ``typeset -x`` (whatever assignment or bare name they carry, not only
+    one that leads immediately, so ``export A=1 SKIP=ruff`` and
+    ``export SKIP`` after an earlier ``SKIP=ruff`` are both read the same as
+    ``export SKIP=ruff``), or a bare assignment while ``set -a``'s
+    auto-export is in effect, each turn *exported_skip_var* on for the rest
+    of the scan; it is never turned back off, the same as the single flag
+    this replaced."""
     tokens = _tokenize_shell_words(stripped)
     exported_now = _segment_exported_assignments(tokens)
     if exported_now:
-        if any(_assignment_bypasses_hooks(tok) for tok in exported_now):
+        if any(_export_candidate_bypasses_hooks(tok) for tok in exported_now):
             exported_skip_var = True
     elif (
         auto_export
@@ -1214,11 +1487,13 @@ def _update_export_tracking(
 
 
 def _segment_exported_assignments(tokens: list[str]) -> list[str]:
-    """The ``NAME=value`` tokens *tokens* (an already-tokenised segment)
-    exports, if its leading word is ``export``, or ``declare``/``typeset``
-    with an ``-x``-bearing flag cluster -- ``[]`` otherwise, including for a
-    plain ``declare SKIP=ruff`` (no ``-x``: a local variable, not
-    exported)."""
+    """The ``NAME=value`` and bare-``NAME`` tokens *tokens* (an already-
+    tokenised segment, leading grouping syntax stripped -- DG-601
+    adversarial review B7) exports, if its leading word is ``export``, or
+    ``declare``/``typeset`` with an ``-x``-bearing flag cluster -- ``[]``
+    otherwise, including for a plain ``declare SKIP=ruff`` (no ``-x``: a
+    local variable, not exported)."""
+    tokens = _strip_leading_grouping_keywords(tokens)
     if not tokens:
         return []
     program = tokens[0].lower()
@@ -1229,7 +1504,7 @@ def _segment_exported_assignments(tokens: list[str]) -> list[str]:
         tok.startswith("-") and _DECLARE_EXPORT_CLUSTER.match(tok) for tok in rest
     ):
         return []
-    return [tok for tok in rest if _ASSIGNMENT_TOKEN.match(tok)]
+    return [tok for tok in rest if not tok.startswith("-")]
 
 
 #: Every word that changes (or restores, or is merely a spelling of) the
@@ -1557,11 +1832,36 @@ def _denies_floor_fences(segment: str) -> bool:
 
 def _bypasses_hook_floor_via_wrappers(command: str, powershell: bool) -> bool:
     """Whether any command *command* runs, the ones inside a wrapper
-    included (:func:`hook_fences._segments`, ANSI-C ``$'...'`` quoting
-    already decoded), crosses one of :func:`_denies_floor_fences`."""
+    included (:func:`hook_fences.segments`, which unions the raw text and
+    its ANSI-C-decoded form itself -- DG-601 adversarial review R1/R2),
+    crosses one of :func:`_denies_floor_fences`."""
     return any(
         _denies_floor_fences(segment)
         for _operator, segment, _words in hook_fences.segments(command, powershell)
+    )
+
+
+def _bypasses_hook_floor_via_inner_lines(
+    command: str, powershell: bool, cwd: str
+) -> bool:
+    """The *full* bash-shaped check (:func:`_bypasses_hook_floor_bash`,
+    cross-segment export/``declare -x``/``set -a`` tracking included), run
+    once per line :func:`hook_fences.inner_lines` finds -- the top-level
+    text and every wrapper's own inner body, each on its own (DG-601
+    adversarial review B7).
+
+    :func:`_bypasses_hook_floor_via_wrappers` above already runs the
+    *stateless* :func:`_denies_floor_fences` over every wrapper-unwrapped
+    segment, but a segment on its own cannot carry the export-tracking
+    state a wrapper's inner body needs: ``bash -c 'export SKIP=ruff; git
+    commit -m x'`` is two segments once its inner body is itself split on
+    the ``;``, and ``export SKIP=ruff`` alone says nothing about ``git``.
+    Running the whole per-line state machine here, once per line, reads
+    that inner body exactly the way it would read a top-level command.
+    """
+    return any(
+        _bypasses_hook_floor_bash(line, cwd)
+        for line in hook_fences.inner_lines(command, powershell)
     )
 
 
@@ -1578,21 +1878,38 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
     list of tools whose ``command`` this floor reads, Bash and PowerShell
     both, and the text-based checks below do not care which shell actually
     runs it.
+
+    DG-601 adversarial review (R1/R2): ANSI-C ``$'...'`` decoding is read
+    by :func:`hook_fences.inner_lines`/:func:`hook_fences.segments`
+    themselves now, each unioning the raw text with its decoded form and
+    bash-only (never for PowerShell, where ``$'`` means nothing) --
+    :func:`_command_names_hooks_dir_as_target`, the one check here that
+    does not go through either of those, does its own raw-and-decoded
+    check instead, below.
     """
     if tool_name in hook_fences.SHELL_TOOLS:
         powershell = tool_name == "PowerShell"
         raw = str(tool_input.get("command", ""))
         if powershell:
             raw = hook_fences.normalize_powershell_env_assignments(raw)
-        raw_command = hook_fences.decode_ansi_c_quotes(raw)
         # DG-598: heredoc text (a commit message, a PR body, a file being
         # written) is data, not a command; a heredoc fed to a shell is kept.
-        command = hook_fences.without_heredoc_bodies(raw_command, powershell=powershell)
-        if _bypasses_hook_floor_via_wrappers(command, powershell):
+        command = hook_fences.without_heredoc_bodies(raw, powershell=powershell)
+        if _bypasses_hook_floor_via_wrappers(
+            command, powershell
+        ) or _bypasses_hook_floor_via_inner_lines(command, powershell, cwd):
             return True
-        return _command_names_hooks_dir_as_target(command) or _bypasses_hook_floor_bash(
-            command, cwd
-        )
+        if _command_names_hooks_dir_as_target(command):
+            return True
+        if not powershell:
+            decoded_raw = hook_fences.decode_ansi_c_quotes(raw)
+            if decoded_raw != raw:
+                decoded = hook_fences.without_heredoc_bodies(
+                    decoded_raw, powershell=False
+                )
+                if decoded != command and _command_names_hooks_dir_as_target(decoded):
+                    return True
+        return False
     if pr.canonical_tool(tool_name) == pr.EDIT_TOOL_CANONICAL:
         return _bypasses_hook_floor_edit(tool_input, cwd)
     return False

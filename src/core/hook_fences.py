@@ -329,33 +329,115 @@ def _here_string_text_removed(command: str) -> str:
 #: character the way it is outside this quoting, it is dropped once the
 #: quote is resolved, and a naive tokeniser that does not know that reads
 #: the `$` and the quoted text as two pieces of one broken token instead.
-_ANSI_C_QUOTE: Final = re.compile(r"\$'((?:\\.|[^'\\])*)'")
+
+
+def _ansi_c_quote_end(command: str, start: int) -> int | None:
+    """The index of the ``'`` closing an ANSI-C quote whose body starts at
+    *start*, or ``None`` if the command has no closing ``'`` at all (then
+    nothing is decoded there -- the text is kept, not swallowed)."""
+    j = start
+    n = len(command)
+    while j < n:
+        char = command[j]
+        if char == "\\" and j + 1 < n:
+            j += 2
+            continue
+        if char == "'":
+            return j
+        j += 1
+    return None
+
+
+def _ansi_c_quote_replacement(body: str) -> str:
+    try:
+        decoded = body.encode("latin-1", "backslashreplace").decode("unicode_escape")
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        decoded = body
+    escaped = decoded.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped + '"'
 
 
 def decode_ansi_c_quotes(command: str) -> str:
-    """*command* with every ``$'...'`` replaced by an equivalent ``"..."``
-    carrying the same, already-decoded characters -- so every tokeniser this
-    module (and :mod:`core.hook`) already has for an ordinary double-quoted
-    argument reads it correctly, with no separate ANSI-C-aware path of its
-    own. A backslash or double quote inside the decoded text is doubled/
-    escaped first, so it still reads as inert literal text once re-quoted,
-    not as this tokeniser's own escape syntax. Public: :func:`core.hook.
-    _bypasses_hook_floor` runs this once, up front, so its own text-based
-    checks (``--no-verify``, ``.git/hooks``, ...) see the same decoded form
-    :func:`_segments` does."""
+    """*command* with every *unquoted* ``$'...'`` replaced by an equivalent
+    ``"..."`` carrying the same, already-decoded characters -- so every
+    tokeniser this module (and :mod:`core.hook`) already has for an
+    ordinary double-quoted argument reads it correctly, with no separate
+    ANSI-C-aware path of its own. A backslash or double quote inside the
+    decoded text is doubled/escaped first, so it still reads as inert
+    literal text once re-quoted, not as this tokeniser's own escape syntax.
 
-    def _replace(match: re.Match[str]) -> str:
-        body = match.group(1)
-        try:
-            decoded = body.encode("latin-1", "backslashreplace").decode(
-                "unicode_escape"
-            )
-        except (UnicodeDecodeError, UnicodeEncodeError):
-            decoded = body
-        escaped = decoded.replace("\\", "\\\\").replace('"', '\\"')
-        return '"' + escaped + '"'
+    DG-601 adversarial review (R1): the first version was a bare regex that
+    matched ``$'...'`` anywhere in the raw text, with no regard for whether
+    it was already inside an ordinary ``'...'``/``"..."`` quote --
+    ``git commit -m 'price in $' --no-verify -m "it's"`` has a ``'`` right
+    after the ``$`` that is the *closing* quote of ``'price in $'``, not the
+    start of ANSI-C quoting, and the old regex swallowed everything up to
+    the next unrelated ``'`` it could find (the apostrophe inside the later
+    ``"it's"``), hiding the real ``--no-verify`` inside the inert text it
+    produced -- a fence weakening a sequence of harmless-looking quotes
+    could only have found by accident. This walks the string tracking which
+    quote, if any, is open, the same shape
+    :func:`core.permission_rules.segments_with_leading_operator` already
+    tracks, and only reads ``$'`` as ANSI-C quoting where no quote is open
+    at that position -- exactly where a real shell would read one. Public:
+    :func:`core.hook._bypasses_hook_floor` and this module's own
+    :func:`_segments`/:func:`inner_lines` run it, each checking the raw
+    text and this decoded form *both* and denying if either does (R1/R2):
+    a decode this function does not yet model is a no-op, never a reason to
+    stop reading what was actually typed.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(command)
+    quote: str | None = None
+    while i < n:
+        char = command[i]
+        if quote == "'":
+            out.append(char)
+            if char == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            out.append(char)
+            if char == "\\" and i + 1 < n:
+                out.append(command[i + 1])
+                i += 2
+                continue
+            if char == '"':
+                quote = None
+            i += 1
+            continue
+        i, quote = _decode_at_unquoted_position(command, i, out)
+    return "".join(out)
 
-    return _ANSI_C_QUOTE.sub(_replace, command)
+
+def _decode_at_unquoted_position(
+    command: str, i: int, out: list[str]
+) -> tuple[int, str | None]:
+    """One step of :func:`decode_ansi_c_quotes`'s walk while no quote is
+    open, appending to *out* in place -- split out to keep that function's
+    own branching under the project's complexity limit. A bare backslash
+    escapes the next character (never opens a quote), a bare quote opens
+    one, and ``$'`` opens ANSI-C quoting -- checked in that order so a
+    ``$`` immediately before an escaped quote (``\\'``) is never misread as
+    starting one."""
+    n = len(command)
+    char = command[i]
+    if char == "\\" and i + 1 < n:
+        out.append(char)
+        out.append(command[i + 1])
+        return i + 2, None
+    if char == "$" and i + 1 < n and command[i + 1] == "'":
+        end = _ansi_c_quote_end(command, i + 2)
+        if end is not None:
+            out.append(_ansi_c_quote_replacement(command[i + 2 : end]))
+            return end + 1, None
+        out.append(char)
+        return i + 1, None
+    quote = char if char in ("'", '"') else None
+    out.append(char)
+    return i + 1, quote
 
 
 #: PowerShell's own environment-variable assignment: ``$env:NAME = value``.
@@ -471,20 +553,27 @@ def _inner_line(words: list[str], operand: str | None = None) -> str | None:
     return None
 
 
-def _segments(
-    command: str, powershell: bool = False
-) -> list[tuple[str, str, list[str]]]:
+def _scan_variant(
+    command: str, powershell: bool
+) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
     """``(operator, segment, words)`` for every command *command* runs, the
-    ones inside a wrapper included, heredoc text left out, ANSI-C quoting
-    (``$'...'``, DG-601 B2) decoded first."""
-    pending = [
-        without_heredoc_bodies(decode_ansi_c_quotes(command), powershell=powershell)
-    ]
+    ones inside a wrapper included, heredoc text left out -- and, side by
+    side, every distinct *line* this walk looked at (the top-level text and
+    each wrapper's own inner body, unflattened): one entry per line, not
+    per segment, for a caller that needs to re-run a check with state that
+    cannot be carried across a flat per-segment scan (DG-601 B7; see
+    :func:`inner_lines`). *command* is read exactly as given -- no ANSI-C
+    decoding here; that is :func:`_segments`/:func:`inner_lines`'s own job,
+    so this is the one place the raw and the decoded text run the *same*
+    walk (DG-601 adversarial review R1/R2)."""
+    pending = [without_heredoc_bodies(command, powershell=powershell)]
     found: list[tuple[str, str, list[str]]] = []
+    lines: list[str] = []
     steps = 0
     while pending and steps < _MAX_UNWRAP:
         steps += 1
         line = pending.pop()
+        lines.append(line)
         pending.extend(pr.wrapped_commands(line))
         previous_words: list[str] | None = None
         for operator, segment in pr.segments_with_leading_operator(line):
@@ -500,6 +589,38 @@ def _segments(
             if inner:
                 pending.append(without_heredoc_bodies(inner, powershell=powershell))
             previous_words = words
+    return found, lines
+
+
+def _variants(command: str, powershell: bool) -> list[str]:
+    """*command*, and -- for a bash-family tool only -- the same text with
+    its *unquoted* ``$'...'`` ANSI-C quoting also decoded, when decoding
+    changes anything at all (DG-601 adversarial review R1/R2): PowerShell
+    has no such quoting (``$'`` means nothing there, so it is never
+    decoded for one), and a bash command with no ``$'`` in it decodes to
+    itself. Both :func:`_segments` and :func:`inner_lines` scan every
+    variant this returns and union what they find, rather than only the
+    decoded text -- a decode :func:`decode_ansi_c_quotes` does not yet
+    model for some input is then a no-op, never a reason for every check
+    downstream to stop reading what was actually typed."""
+    if powershell:
+        return [command]
+    decoded = decode_ansi_c_quotes(command)
+    return [command] if decoded == command else [command, decoded]
+
+
+def _segments(
+    command: str, powershell: bool = False
+) -> list[tuple[str, str, list[str]]]:
+    """``(operator, segment, words)`` for every command *command* runs, the
+    ones inside a wrapper included, heredoc text left out, ANSI-C quoting
+    (``$'...'``, DG-601 B2) decoded -- the raw text scanned too, unioned
+    with the decoded one (DG-601 adversarial review R1/R2; see
+    :func:`_variants`)."""
+    found: list[tuple[str, str, list[str]]] = []
+    for variant in _variants(command, powershell):
+        variant_found, _lines = _scan_variant(variant, powershell)
+        found.extend(variant_found)
     return found
 
 
@@ -513,6 +634,29 @@ def segments(
     scan; this is the one place a caller outside this module gets it too.
     """
     return _segments(command, powershell)
+
+
+def inner_lines(command: str, powershell: bool = False) -> list[str]:
+    """Every distinct command line a wrapper (or the top level) runs for
+    *command* -- the top-level text and each wrapper's own inner body, on
+    its own, unflattened to segments -- raw and ANSI-C-decoded both (DG-601
+    adversarial review R1/R2; see :func:`_variants`).
+
+    For a caller (:mod:`core.hook`'s DG-601 B7 fix) that needs to re-run a
+    *stateful*, cross-segment check -- export/``declare -x``/``set -a``
+    tracking -- on each line a wrapper hides, not only the flat per-segment
+    scan :func:`_segments` already gives every caller: that state cannot be
+    carried across lines a flat ``(operator, segment, words)`` list has
+    already lost track of which original line each one came from
+    (``bash -c 'export SKIP=ruff; git commit -m x'`` -- the inner body is
+    one line this function hands back whole, for the full check to walk the
+    same way it would a top-level command).
+    """
+    lines: list[str] = []
+    for variant in _variants(command, powershell):
+        _found, variant_lines = _scan_variant(variant, powershell)
+        lines.extend(variant_lines)
+    return lines
 
 
 def _commands(command: str, powershell: bool = False) -> list[tuple[str, list[str]]]:
