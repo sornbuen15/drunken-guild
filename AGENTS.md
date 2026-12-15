@@ -96,15 +96,13 @@ explicit migration, never an automatic cleanup.
 Six things are unrecoverable if you get them wrong, so they are named here as pointers:
 
 - **An agent may open a pull request into `develop`, and into `main` for a release after telling
-  the Boss first.** An agent never pushes to or merges into either branch; a human reviews and
-  merges. A release merges `develop` into `main` with a merge commit, the version bump landing on
-  `develop` first.
+  the Boss first; it never pushes to or merges into either branch.** A human reviews and merges; a
+  release merges `develop` into `main` with a merge commit, the version bump landing on `develop` first.
 - Do not commit, push, or open a pull request unless the user or repository workflow authorizes it.
 - **An agent commit passes `--author`** — `Claude Code <claude@drunken.local>`, or
   `<Agent> <agent@drunken.local>` for any other (DG-293), local-only addresses that resolve
-  nowhere — and works from its own `git worktree` on its own branch; see
-  `skills/workflow/git-workflow/SKILL.md` for the rest (principle 7 already states one task, one
-  owner, one branch, one worktree).
+  nowhere; see `skills/workflow/git-workflow/SKILL.md` for isolation and worktree rules (principle
+  7 already states one task, one owner, one branch, one worktree).
 
 Pre-commit runs ruff, ruff-format, mypy and the repository's own guards; do not bypass it, and
 **install it in a fresh clone** — one without `.git/hooks/pre-commit` runs no gates and says
@@ -161,12 +159,11 @@ CI configuration uses `env://` or `file://...#key` references; credentials and
 - **No secret ever enters a commit.** A reference without a scheme is an error, not a literal: show
   `env://…` or `file://…#key`, never a token, channel id, workspace URL or account email inline.
   gitleaks scans full history and `.env` is deliberately not allowlisted.
-- **An agent deletes only what it created, and never by recursive force**: its own worktrees,
-  branches, processes and scratch files go once the work is merged or closed (principle 7 in the
-  Principles section). Retired repository files still move to `_not_used/` (not committed,
-  DG-291) with a note saying why and what replaced them; the tracked record is `RETIRED.md` at the
-  root, added in the same change. Anything it did not create, and any recursive force-delete, is a
-  **list handed to the Boss to run** — an authorisation recorded in an earlier session is not permission to delete today.
+- **An agent deletes only what it created, and never by recursive force**: worktrees, branches,
+  processes and scratch files go once merged or closed (principle 7 in the Principles section).
+  Retired repository files still move to `_not_used/` (not committed, DG-291) with a note of why
+  and what replaced them, recorded in `RETIRED.md` in the same change. Anything else, and any
+  recursive force-delete, is a **list handed to the Boss to run** — an authorisation recorded in an earlier session is not permission to delete today.
 - **An agent does not install and does not deploy** — not the install scripts, not
   `uv tool install`, not a copy into an agent's own config directory. Say what to run and hand it
   over; merging is not deploying, and `drunken-doctor` reports the gap.

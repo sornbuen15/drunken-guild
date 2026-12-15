@@ -40,7 +40,7 @@ AGENTS_MD_CLAIMS = (
     "pull request into `develop`",
     "into `main` for a release after telling\n  the Boss first",
     "never pushes to or merges into either branch",
-    "merge commit, the version bump landing on\n  `develop` first",
+    "merge commit, the version bump landing on `develop` first",
 )
 
 GIT_WORKFLOW_CLAIMS = (
