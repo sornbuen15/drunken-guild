@@ -150,7 +150,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install bandit pip-audit uv
+          pip install bandit pip-audit uv pre-commit
 
       # Known CVEs, failing the build rather than warning: this is a tool other
       # people install and point at their credentials.
@@ -269,6 +269,16 @@ jobs:
           # and the messages of the tip commit alone.
           case "$RANGE" in 0000000000000000000000000000000000000000..*) RANGE="${RANGE#*..}~1..${RANGE#*..}" ;; esac
           python scripts/check_operator_inventory.py --tree --messages "$RANGE" --require-ids
+
+      # CI previously checked only what this workflow spelled out by hand; the
+      # hooks installed locally (.pre-commit-config.yaml) never ran here at
+      # all, so a clone without them installed, or a commit made with
+      # --no-verify, could land with none of them having run anywhere. This
+      # runs every hook exactly as a local `pre-commit run --all-files`
+      # would, against the files as they sit in this checkout.
+      - name: Pre-commit hooks
+        if: always()
+        run: pre-commit run --all-files --show-diff-on-failure
 
   clean-install:
     name: clean install
