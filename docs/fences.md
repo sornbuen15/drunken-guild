@@ -22,6 +22,17 @@ may do; silence from a fence is not permission.
 | English only | Thai appears in this repository only as runtime match data and its tests | `tests/test_repo_fences.py` (DG-588) | add the file to the allow list with its reason, in review |
 | Handoff note | `SESSION_CHECKPOINT.md` stays out of git | `.gitignore`, `tests/test_repo_fences.py` (DG-588) | none needed: it is local state |
 | Secrets in commits | no credential enters a commit | CI secret scan (gitleaks), full history | the Boss rotates the secret |
+| Ticket ids in new code | a line a pull request ADDS in `src/`, `tests/`, `scripts/`, `templates/` or `.github/` never cites a ticket or requirement id; existing references stay (a ratchet) | CI, `scripts/check_ticket_refs.py` | mark the line `ticket-ref-ok: <reason>` when it genuinely must hold the id, with a real reason |
+
+## Ticket ids in new code
+
+A comment, docstring or test description should say what the code does and why; a tracker
+reference names a record a reader may not even be able to open, and tells them nothing on its
+own. `scripts/check_ticket_refs.py` reads only the lines a pull request's diff ADDS, inside
+`src/`, `tests/`, `scripts/`, `templates/` and `.github/` — docs, skills and agents are prose
+written for a different kind of reading, and stay out of scope. The ids already in this repository
+stay (a ratchet); only a newly added one fails the build, and a line that genuinely must hold one
+on purpose carries `ticket-ref-ok: <reason>`, with a real reason.
 
 ## False denials
 

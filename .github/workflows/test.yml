@@ -227,6 +227,16 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: python scripts/check_requirement_ids.py --base "$BASE"
 
+      # A comment, docstring or test description says what the code does and
+      # why; it never names the tracker record a reader cannot open. Existing
+      # references stay (a ratchet: only a line this change ADDS is read), and
+      # a line that must hold one on purpose carries 'ticket-ref-ok: <reason>'.
+      - name: Ticket ids in new code
+        if: always()
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python scripts/check_ticket_refs.py --base "$BASE" --head "$GITHUB_SHA"
+
       # DG-588: a pull request's branch and its own commit subjects follow
       # git-workflow. Only on pull requests: a merge done on GitHub writes the
       # subject itself, and a bot names its own branch.
