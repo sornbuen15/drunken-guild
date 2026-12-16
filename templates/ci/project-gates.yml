@@ -102,3 +102,30 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Static security scan
         run: uvx bandit -r src -ll
+
+  # The ruleset the owner sets up (see project-gates.md) must require
+  # this job and only this job. It cannot require `lint`, `types`, `test`,
+  # `secrets`, `audit` or `sast` by name and also tolerate a future matrix job
+  # here: a matrix job's *skipped* check reports under the literal, unresolved
+  # name `<job> (${{ matrix.<key> }})`, which a ruleset can never match, so a
+  # required check spelled that way waits forever with no bypass actor able to
+  # clear it. One job with a stable name, always run, generic over whatever
+  # the six gates above happen to be for this stack, is the fix that survives
+  # a stack swap or a added job without a second ruleset edit.
+  #
+  # `if: always()` is load-bearing: without it, a failed job among `needs`
+  # makes GitHub skip `gate` too, and a required check that is itself skipped
+  # blocks nothing -- the exact hole this job exists to close.
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [lint, types, test, secrets, audit, sast]
+    if: always()
+    steps:
+      - name: Require every needed job to have passed or been skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "One or more required jobs failed or was cancelled:" >&2
+          echo '${{ toJson(needs) }}' >&2
+          exit 1
