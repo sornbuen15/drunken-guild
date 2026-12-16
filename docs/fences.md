@@ -216,6 +216,38 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   bare `git` token inside it, not because this round added anything that reads PowerShell's control
   flow on purpose -- a shape that hid the word itself (for instance behind a variable this floor
   does not resolve) would still be silent, same as DG-607's own open items above.
+- **DG-601, round 5 (2026-12-16): a fourth adversarial review found `pre-commit uninstall`
+  silent behind a runner this floor does not unwrap by name, the whole payload passed as one
+  quoted argument.** `su -c 'pre-commit uninstall'`, `su root -c '...'`, `su - root -c '...'`,
+  `runuser [-u u] -c '...'`, `script -qc '...'`, `ssh host '...'`, `watch '...'`, `flock
+  /tmp/l -c '...'`, `tmux new-session '...'`, `fish -c '...'`, `busybox sh -c '...'`, `env -S
+  '...'`, `sudo -s '...'`, `sudo -i '...'`, `parallel ::: '...'`, `at now <<< '...'`, and the
+  same wrapped in `nohup`/`sudo`/`doas`/`nice`/`strace -f`/`time` -- 25 shapes, both
+  `pre-commit uninstall` and `uvx pre-commit uninstall`, 50 inputs the pre-DG-601 baseline
+  correctly denied by matching the raw text, which a token-by-token walk never reads as the
+  program spelling it looks for: the whole payload is one token to the outer line's own
+  tokenizer, not two. Fixed the same fail-closed way the bare-word fallback above already is:
+  once the command-position program is not already known to only read, print or search its own
+  argument rather than run it (`echo`, `printf`, `rg`, `grep`, `git`, `gh`, `cat`, `head`,
+  `tail`, `less`, `awk`, `ls`, `wc`, `diff`, `sed -n`, `find` without `-exec`/`-execdir`, `uv
+  run pytest`, `python -I -c` on a plain `print(...)`, and PowerShell's own `Write-Output`/
+  `Write-Host`/`Get-Content`/`Select-String`), every argument containing whitespace is
+  tokenized again, down to two levels, and checked the same way. `su` is deliberately never on
+  that reader list -- it is exactly the program the regression hides a real command behind.
+  Text-only mentions (`rg 'pre-commit uninstall' docs`, `echo '...'`, `git commit -m '...'`,
+  `gh pr create --body '...'`, `uv run pytest -k '...'`) and the `NOSKIP=1`/`PRE_COMMIT_SKIP=1`/
+  `MY_SKIP=1` family stay silent, since the program at command position there only reads its
+  argument. All fixed and tested (`tests/test_dg601_adversarial_review.py`), including a direct
+  unit test of the grouping-keyword branch itself (a test gap the third review found: dropping
+  it survived every test, since the bare-word fallback rescued every case that went through
+  it end to end) and three further mutations for this round's own fix. A 64 KB command runs
+  2-5x slower on this head than on the pre-DG-601 baseline -- measured as unchanged by this
+  round's own fix specifically (the same commands time within noise of the previous round's
+  head); the slowdown traces to the env-assignment fence's own prefix walk, widened in the
+  previous round to walk the same transparent-word chain `hook`'s own walker already does
+  rather than stopping at the first word it does not recognise. No cheap fix found without
+  restructuring how many fence functions each re-tokenize the same segment; tracked in the
+  length-cap ticket (DG-607) rather than fixed here.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule

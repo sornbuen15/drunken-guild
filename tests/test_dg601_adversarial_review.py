@@ -1329,6 +1329,19 @@ def test_grouping_keywords_are_pinned() -> None:
         assert keyword in hook_fences._GROUPING_KEYWORDS  # noqa: SLF001
 
 
+@pytest.mark.parametrize(
+    "keyword", ["{", "(", "then", "do", "!", "else", "elif", "coproc"]
+)
+def test_advance_past_one_prefix_layer_steps_past_a_grouping_keyword(
+    keyword: str,
+) -> None:
+    """Direct, unit-level pin on the grouping-keyword branch itself --
+    independent of any case in this file where a fallback elsewhere could
+    rescue the same input even with the branch gone."""
+    tokens = [keyword, "git", "status"]
+    assert hook._advance_past_one_prefix_layer(tokens, 0) == 1  # noqa: SLF001
+
+
 def test_bare_git_word_excludes_a_path_argument() -> None:
     """The fail-closed fallback's own safety property, pinned directly:
     the bare word matches, a path argument whose last component merely
@@ -1359,11 +1372,12 @@ def test_bare_git_word_excludes_a_path_argument() -> None:
 #    `! SKIP=ruff ...`, `do SKIP=ruff ...`) in
 #    `test_wrapper_or_grouping_keyword_never_hides_the_other_fences` red.
 #    `hook`'s own copy of the same branch in
-#    `_advance_past_one_prefix_layer` has no case in this file that
-#    depends on it the same way -- the bare-word fallback rescues every
-#    grouping-keyword case that goes through `_git_token_at` on its own --
-#    so only the constant itself is pinned for that half
-#    (`test_grouping_keywords_are_pinned`).
+#    `_advance_past_one_prefix_layer` has no `decide()`-level case in this
+#    file that depends on it the same way -- the bare-word fallback
+#    rescues every grouping-keyword case that goes through
+#    `_git_token_at` on its own -- so it is pinned directly instead, at
+#    the unit level
+#    (`test_advance_past_one_prefix_layer_steps_past_a_grouping_keyword`).
 # 3. Removing the bare-word fallback loop from `hook._git_token_at` turns
 #    every case built from a wrapper word this floor does not model by
 #    name (`strace`, `runuser -u u --`, `pipx run`, ...) in
@@ -1374,3 +1388,164 @@ def test_bare_git_word_excludes_a_path_argument() -> None:
 #    (after the budget is lowered) red: the three-layer input stops
 #    denying once nothing left in this floor notices the lowered budget
 #    was exceeded.
+
+
+# --- `pre-commit uninstall` passed whole, as one quoted argument, to a
+# runner this floor does not unwrap by name (`su -c '...'`, `ssh host
+# '...'`, `watch '...'`) is one token to the outer line's own tokenizer --
+# never matching any spelling a token-by-token walk looks for on its own.
+# The fix is the same fail-closed shape as the bare-word fallback above:
+# once the command-position program is not already known to only read,
+# print or search its own argument rather than run it, an argument
+# containing whitespace is tokenized again and checked the same way. -----
+
+_PRECOMMIT_UNINSTALL_WRAPPERS = [
+    "su -c '{}'",
+    "su root -c '{}'",
+    "su - root -c '{}'",
+    "runuser -u u -c '{}'",
+    "runuser -c '{}'",
+    "script -qc '{}'",
+    "script -q -c '{}' /dev/null",
+    "ssh localhost '{}'",
+    "watch '{}'",
+    "flock /tmp/l -c '{}'",
+    "tmux new-session '{}'",
+    "fish -c '{}'",
+    "busybox sh -c '{}'",
+    "env -S '{}'",
+    "nohup su -c '{}'",
+    "sudo su -c '{}'",
+    "doas sh -c '{}'",
+    'su -c "{}"',
+    "sudo -s '{}'",
+    "sudo -i '{}'",
+    "parallel ::: '{}'",
+    "at now <<< '{}'",
+    "nice su -c '{}'",
+    "strace -f sh -c '{}'",
+    "time su -c '{}'",
+]
+
+_PRECOMMIT_UNINSTALL_PAYLOADS = ["pre-commit uninstall", "uvx pre-commit uninstall"]
+
+PRECOMMIT_UNINSTALL_BEHIND_AN_UNMODELLED_RUNNER_MUST_DENY = [
+    wrapper.format(payload)
+    for wrapper in _PRECOMMIT_UNINSTALL_WRAPPERS
+    for payload in _PRECOMMIT_UNINSTALL_PAYLOADS
+]
+
+
+@pytest.mark.parametrize(
+    "command", PRECOMMIT_UNINSTALL_BEHIND_AN_UNMODELLED_RUNNER_MUST_DENY
+)
+def test_precommit_uninstall_quoted_whole_behind_an_unmodelled_runner_is_denied(
+    command: str,
+) -> None:
+    assert _decide(command).permission == "deny", command
+
+
+PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_STAY_SILENT = [
+    "rg 'pre-commit uninstall' docs",
+    "echo 'pre-commit uninstall is denied'",
+    "git commit -m 'docs: never run pre-commit uninstall'",
+    "gh pr create --base develop --title x --body 'never run pre-commit uninstall'",
+    "uv run pytest -q -k 'pre-commit uninstall'",
+    "cat docs/fences.md",
+    "head -n 5 docs/fences.md",
+    "tail -n 5 docs/fences.md",
+    "less docs/fences.md",
+    "awk '{print}' docs/fences.md",
+    "ls -la",
+    "wc -l docs/fences.md",
+    "diff a.txt b.txt",
+    "sed -n '1,5p' docs/fences.md",
+    "find . -name '*.py'",
+    "printf 'pre-commit uninstall is denied\\n'",
+    "python -I -c \"print('pre-commit uninstall is denied')\"",
+]
+
+NOSKIP_FAMILY_STAYS_SILENT = [
+    "NOSKIP=1 git status",
+    "PRE_COMMIT_SKIP=1 git status",
+    "MY_SKIP=1 git log",
+]
+
+
+@pytest.mark.parametrize(
+    "command",
+    PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_STAY_SILENT + NOSKIP_FAMILY_STAYS_SILENT,
+)
+def test_precommit_uninstall_text_only_mention_stays_silent(command: str) -> None:
+    assert _decide(command).permission is None, command
+
+
+def test_write_output_mentioning_precommit_uninstall_stays_silent() -> None:
+    assert (
+        _decide("Write-Output 'pre-commit uninstall'", tool="PowerShell").permission
+        is None
+    )
+
+
+INERT_READER_PROGRAMS = [
+    "echo",
+    "printf",
+    "rg",
+    "grep",
+    "git",
+    "gh",
+    "cat",
+    "head",
+    "tail",
+    "less",
+    "awk",
+    "ls",
+    "wc",
+    "diff",
+    "write-output",
+    "write-host",
+    "get-content",
+    "select-string",
+]
+
+
+@pytest.mark.parametrize("program", INERT_READER_PROGRAMS)
+def test_inert_reader_program_is_pinned(program: str) -> None:
+    assert program in hook._INERT_READER_PROGRAMS  # noqa: SLF001
+
+
+def test_su_is_not_an_inert_reader() -> None:
+    """`su` must stay off the inert-reader list -- it is exactly the
+    program the regression above hides a real command behind."""
+    assert "su" not in hook._INERT_READER_PROGRAMS  # noqa: SLF001
+
+
+def test_rewrapped_whitespace_tokens_reaches_two_real_levels() -> None:
+    """The re-tokenize pass must reach a payload nested two runners deep
+    (`sudo su -c 'sh -c "pre-commit uninstall"'`), not only one."""
+    tokens = hook._tokenize_shell_words(  # noqa: SLF001
+        "sudo su -c 'sh -c \"pre-commit uninstall\"'", powershell=False
+    )
+    extra = hook._rewrapped_whitespace_tokens(tokens, powershell=False)  # noqa: SLF001
+    assert "pre-commit" in extra
+    assert "uninstall" in extra
+
+
+# --- Three more mutations, each removing one piece the fix above depends
+# on; the red-then-green proof is run by hand, the same convention this
+# file already uses above.
+#
+# 5. Removing the re-tokenize pass from `hook._denies_precommit_uninstall`
+#    (returning `False` once `_is_inert_reader` is `False`, instead of
+#    calling `_rewrapped_whitespace_tokens`) turns every case in
+#    `test_precommit_uninstall_quoted_whole_behind_an_unmodelled_runner_is_denied`
+#    red.
+# 6. Adding `su` to `hook._INERT_READER_PROGRAMS` turns
+#    `test_su_is_not_an_inert_reader` red directly, and turns every
+#    `su`/`su root`/`su - root`-prefixed case in the same parametrized
+#    test above red too (`su` reads as inert, so its quoted argument is
+#    never re-tokenized at all).
+# 7. Lowering `_rewrapped_whitespace_tokens`'s own `depth` default from 2
+#    to 1 turns `test_rewrapped_whitespace_tokens_reaches_two_real_levels`
+#    red -- the payload is only reached by unwrapping `sudo su -c '...'`
+#    first and then the `sh -c "..."` inside it, two levels, not one.

@@ -1413,6 +1413,93 @@ def _precommit_subcommand_at(tokens: list[str], i: int) -> Optional[str]:
     return None
 
 
+#: Programs this floor already knows never run their own argument text as a
+#: further command -- they only read it, print it, or search it. Kept
+#: short and explicit on purpose, so a program not on it is read the safer
+#: way, below: a quoted argument that happens to contain whitespace is
+#: re-tokenized and checked too, in case it is really a whole command
+#: line handed to a runner this floor does not otherwise model by name
+#: (``su -c '...'``, ``ssh host '...'``, ``watch '...'``).
+_INERT_READER_PROGRAMS: Final = frozenset(
+    {
+        "echo",
+        "printf",
+        "rg",
+        "grep",
+        "git",
+        "gh",
+        "cat",
+        "head",
+        "tail",
+        "less",
+        "awk",
+        "ls",
+        "wc",
+        "diff",
+        "write-output",
+        "write-host",
+        "get-content",
+        "select-string",
+    }
+)
+
+
+def _is_inert_reader(tokens: list[str]) -> bool:
+    """Whether *tokens*' own command position names a program on
+    :data:`_INERT_READER_PROGRAMS`, ``sed -n``, ``find`` without
+    ``-exec``/``-execdir``, ``uv run pytest``, or ``python``/``py`` run
+    with ``-I -c`` on a plain ``print(...)`` -- every shape this floor
+    already runs elsewhere and knows only reads or prints its argument,
+    never executes it as a further command."""
+    if not tokens:
+        return False
+    program = _program_basename(tokens[0])
+    if program in _INERT_READER_PROGRAMS:
+        return True
+    if program == "sed" and "-n" in tokens[1:]:
+        return True
+    if program == "find" and not any(t in ("-exec", "-execdir") for t in tokens[1:]):
+        return True
+    if program == "uv" and tokens[1:3] == ["run", "pytest"]:
+        return True
+    if program in ("python", "python3", "py") and "-I" in tokens and "-c" in tokens:
+        idx = tokens.index("-c")
+        if idx + 1 < len(tokens) and tokens[idx + 1].startswith("print("):
+            return True
+    return False
+
+
+def _rewrapped_whitespace_tokens(
+    tokens: list[str], powershell: bool, depth: int = 2
+) -> list[str]:
+    """Every extra token found by re-tokenizing an argument that itself
+    contains whitespace, down to *depth* levels -- the shape a whole
+    command line takes once it is handed, quoted, to a runner this floor
+    does not unwrap by name (``su -c 'pre-commit uninstall'`` tokenizes to
+    a single argument, ``pre-commit uninstall``, that reads as one word
+    to the outer line's own tokenizer and needs tokenizing again, on its
+    own, to be read as two). A token that fails to tokenize on its own
+    (an unbalanced quote that is only valid as part of the outer line) is
+    skipped rather than raising."""
+    discovered: list[str] = []
+    pending = [tok for tok in tokens if " " in tok or "\t" in tok]
+    for _ in range(depth):
+        if not pending:
+            break
+        next_pending: list[str] = []
+        for arg in pending:
+            try:
+                sub = _tokenize_shell_words(arg, powershell)
+            except ValueError:
+                continue
+            discovered.extend(sub)
+            next_pending.extend(
+                tok for tok in sub if tok != arg and (" " in tok or "\t" in tok)
+            )
+        pending = next_pending
+    return discovered
+
+
 def _denies_precommit_uninstall(segment: str, powershell: bool = False) -> bool:
     """``pre-commit uninstall``, or ``python -m pre_commit uninstall``,
     however it is reached.
@@ -1436,10 +1523,28 @@ def _denies_precommit_uninstall(segment: str, powershell: bool = False) -> bool:
     position in the line where a pre-commit program spelling appears is
     tried as a possible starting point, and this denies if *any* of them
     reaches ``uninstall``, not only the first.
+
+    A whole command line can also be handed, quoted, to a runner this
+    floor does not unwrap by name (``su -c 'pre-commit uninstall'``,
+    ``ssh host 'pre-commit uninstall'``, ``watch 'pre-commit
+    uninstall'``) -- one argument to the outer line's own tokenizer,
+    never matching any of the spellings above on its own. Read fail-
+    closed instead of trusting that no such runner is in play: once the
+    command-position program is not one already known to only read its
+    own argument rather than run it (:func:`_is_inert_reader`), every
+    argument containing whitespace is tokenized again
+    (:func:`_rewrapped_whitespace_tokens`) and checked the same way.
     """
     tokens = _tokenize_shell_words(segment, powershell)
-    return any(
+    if any(
         _precommit_subcommand_at(tokens, i) == "uninstall" for i in range(len(tokens))
+    ):
+        return True
+    if _is_inert_reader(tokens):
+        return False
+    extra = _rewrapped_whitespace_tokens(tokens, powershell)
+    return any(
+        _precommit_subcommand_at(extra, i) == "uninstall" for i in range(len(extra))
     )
 
 
