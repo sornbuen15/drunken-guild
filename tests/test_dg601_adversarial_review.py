@@ -42,6 +42,7 @@ from pathlib import Path
 import pytest
 
 from core import hook, hook_fences
+from core import hook_floor_original_checks as hfo
 from core import permission_rules as pr
 
 NO_RULES = pr.Rules()
@@ -1475,7 +1476,24 @@ def test_precommit_uninstall_text_only_mention_stays_silent(command: str) -> Non
 # again, the same way the pre-rework floor always denied them on Bash and
 # now denies them on PowerShell too, which never ran these checks at all
 # before. Accepted on purpose; pinned here so a future change does not
-# "fix" one of these back into a false negative by accident. -------------
+# "fix" one of these back into a false negative by accident.
+#
+# Round 8 widened the PowerShell side of this list: every one of them
+# traces to the same single mechanism, `denies_precommit_uninstall`'s
+# plain `re.search(r"pre-commit\s+uninstall", ...)`, which has no notion
+# of a git command at all (unlike `denies_no_verify`/`denies_env_skip`,
+# both gated on an actual `git` invocation in the same segment) -- so any
+# PowerShell text containing that phrase denies, in a log message, a
+# written file, a search pattern, or a thrown error, not only a command
+# that could plausibly run it. An independent reviewer reported 17
+# PowerShell false alarms from this rework; probing a dozen-plus
+# realistic PowerShell shapes around both trigger phrases here found 14
+# that deny, all of them this one mechanism, none from `--no-verify` or
+# `SKIP=` (both stay silent on a mere mention, PowerShell or Bash, since
+# both of those checks require a real git command in the segment). The
+# exact count was not reproduced -- the reviewer's own, larger corpus was
+# not available here -- but the mechanism and its scope were, and are
+# recorded below rather than guessed at. -----------------------------
 ACCEPTED_ORIGINAL_CHECK_FALSE_POSITIVES = [
     ("Bash", "rg 'pre-commit uninstall' docs"),
     ("Bash", "echo 'pre-commit uninstall is denied'"),
@@ -1491,6 +1509,15 @@ ACCEPTED_ORIGINAL_CHECK_FALSE_POSITIVES = [
     ("Bash", "PRE_COMMIT_SKIP=1 git status"),
     ("Bash", "MY_SKIP=1 git log"),
     ("PowerShell", "Write-Output 'pre-commit uninstall'"),
+    ("PowerShell", "Write-Host 'pre-commit uninstall'"),
+    ("PowerShell", "git commit -m 'docs: never run pre-commit uninstall'"),
+    ("PowerShell", "Select-String -Path docs/*.md -Pattern 'pre-commit uninstall'"),
+    (
+        "PowerShell",
+        "gh pr create --base develop --title x --body 'pre-commit uninstall'",
+    ),
+    ("PowerShell", "Set-Content notes.txt 'pre-commit uninstall'"),
+    ("PowerShell", "$msg = 'pre-commit uninstall'; Write-Output $msg"),
 ]
 
 
@@ -1613,3 +1640,162 @@ def test_command_at_the_length_cap_is_still_scanned_normally() -> None:
 # red -- every one of them that only a plain text/regex match catches,
 # none of which this file's newer, position-aware logic alone reaches.
 # Restoring the call turns the whole corpus green again.
+
+
+# --- Round 8: an independent reviewer found that `permission_rules.
+# _inner_commands` only ever read *one* `-c`-shaped cluster in a
+# `sh|bash|...` command -- the *last* one, a round 5 fix for a chained
+# `bash -c bash -c ... 'X'` shape -- when a real shell only ever runs the
+# *first* `-c` argument; anything typed after it becomes `$0`/`$1`/...
+# positional parameters to that script, never a second invocation. A
+# later, inert `-c`-shaped positional argument made the last-occurrence
+# read miss the real, first one entirely. The fix reads the token after
+# *every* `-c`-shaped cluster found anywhere in the line (never only the
+# first or only the last) as a candidate -- over-inclusive on purpose, the
+# same way the rest of this floor is: scanning one token too many, a
+# positional argument that merely looks like a command, costs nothing;
+# missing the one real command costs everything. --------------------------
+
+ROUND_8_DASH_C_REGRESSION_EXAMPLES = [
+    ("Bash", "bash -c 'op read op://a/b' -c"),
+    ("Bash", "bash -c 'git push origin main' _ -c y"),
+    ("Bash", "sh -c 'git push origin main' -lc"),
+    ("Bash", "bash -c 'gh pr merge 1' x -c"),
+    ("Bash", "true && bash -c 'python -' _ -c y"),
+    # Siblings: the same shape, other wrappers/fences/clusters.
+    ("Bash", "bash -c 'git push origin main' -c"),
+    ("Bash", "sh -lc 'gh pr merge 3 --squash' z -c"),
+    ("PowerShell", "bash -c 'git push origin develop' y -c"),
+    ("Bash", "zsh -c 'op read op://vault/item/field' x -c"),
+]
+
+
+@pytest.mark.parametrize("tool_and_command", ROUND_8_DASH_C_REGRESSION_EXAMPLES)
+def test_every_dash_c_cluster_is_read_not_only_the_last(
+    tool_and_command: tuple[str, str],
+) -> None:
+    """Confirmed red on the pre-fix head (`permission_rules._shell_dash_c_
+    index` returning the *last* `-c`-shaped token's position): each of
+    these denied `permission=None` there, since the last `-c` either had
+    nothing following it at all or was itself the inert positional noise.
+    Every one must deny now that every cluster's following token is read."""
+    tool, command = tool_and_command
+    assert _decide(command, tool=tool).permission == "deny", (tool, command)
+
+
+def test_a_cluster_that_is_not_first_is_still_read() -> None:
+    """A real shell never actually runs a second `-c`'s value this way --
+    `bash -c foo -c 'git push origin main'` runs `foo`, with `-c`, `git
+    push origin main` as positional noise to it -- but this floor does
+    not try to tell "the one that runs" apart from "a positional value
+    that merely looks like one", so this denies too. Doubles as the
+    mutation-6 pin below: reverting to reading only the *first* qualifying
+    cluster (the shape before round 5 ever added the last-occurrence
+    read) misses this one, since the real payload here sits behind the
+    *second* cluster, not the first."""
+    assert _decide("bash -c foo -c 'git push origin main'").permission == "deny"
+
+
+# --- Mutations the reviewer found no test caught, each shown red by hand
+# against the fix above before being written down here. ------------------
+
+
+# Mutation 1: gating `hook_floor_original_checks.denies_by_original_checks`
+# on `not powershell` inside `hook._bypasses_hook_floor` (skipping the
+# original checks for the PowerShell tool specifically) turns the test
+# below red: forcing the original checks to say "deny" has no effect on a
+# PowerShell call once the call site itself is never reached for that
+# tool, so the ordinarily-silent `git status` stays silent instead.
+def test_original_checks_run_unconditionally_for_powershell_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hfo, "denies_by_original_checks", lambda command: True)
+    assert _decide("git status", tool="PowerShell").permission == "deny"
+    assert _decide("git status", tool="Bash").permission == "deny"
+
+
+# Mutation 2: raising `hook._MAX_SCANNED_COMMAND_LENGTH` sixteen-fold turns
+# this pin red directly -- the length-cap boundary tests above both read
+# the constant back out of `hook` itself, so they stay green under any
+# value of it; only a test that states the number outright catches a
+# change to the number.
+def test_scanned_command_length_cap_is_pinned_at_64_kib() -> None:
+    assert hook._MAX_SCANNED_COMMAND_LENGTH == 65536  # noqa: SLF001
+
+
+# Mutation 3: dropping the `(?:(?:env|export)\s+)?` alternative from
+# `hook_floor_original_checks._ENV_ASSIGNMENT_PREFIX` (keeping only the
+# bare `NAME=value` form) turns the first two cases below red: `env` and
+# `export` are not themselves `NAME=value`-shaped, so the prefix match
+# stops consuming anything at all once that alternative is gone, and the
+# assignment after it is never seen as "leading". No `decide()`-level case
+# in this file depends on this alone -- `hook`'s own, independent env-skip
+# check also reads this shape -- so it is pinned directly here, at the
+# unit level, the same way earlier mutation notes in this file are.
+def test_env_assignment_prefix_reads_env_and_export_forms() -> None:
+    assert hfo.denies_env_skip("env SKIP=ruff git commit -m x")
+    assert hfo.denies_env_skip("export SKIP=ruff git commit -m x")
+    assert hfo.denies_env_skip("SKIP=ruff git commit -m x")
+
+
+# Mutation 4: dropping `"push"` from
+# `hook_floor_original_checks._HOOK_SKIPPING_SUBCOMMANDS` turns the first
+# case below red -- `push` is no longer a subcommand this check reads
+# `--no-verify` on at all -- while `commit` (unaffected by the drop) stays
+# green, so the two together pin the exact word rather than the branch
+# around it. Unit-level for the same reason as the mutation above: `hook`'s
+# own `--no-verify` check also reads `push`, independently.
+def test_hook_skipping_subcommands_reads_no_verify_on_push() -> None:
+    assert hfo.denies_no_verify("git push --no-verify origin feature-x")
+    assert hfo.denies_no_verify("git commit --no-verify -m x")
+
+
+# Mutation 5: removing the PowerShell group (4 entries) from
+# `tests/fixtures/dg601_base_denied_corpus.json` turns the test below red
+# directly -- `test_base_denied_corpus_is_not_empty`'s `>= 500` bound is
+# still satisfied by the remaining 520 Bash entries alone, so it does not
+# notice; this one pins PowerShell's own presence in the fixture.
+def test_base_denied_corpus_keeps_its_powershell_entries() -> None:
+    powershell_entries = [
+        (tool, command) for tool, command in BASE_DENIED_CORPUS if tool == "PowerShell"
+    ]
+    assert len(powershell_entries) >= 4
+
+
+# Mutation 6: reading only the *first* qualifying `-c`-shaped cluster
+# (the exact shape before round 5 ever added a last-occurrence read, and
+# the shape this round's own fix deliberately does not revert to) is
+# pinned by `test_a_cluster_that_is_not_first_is_still_read` above --
+# confirmed red by hand: restoring a `break` right after the first match
+# in `_inner_commands`' loop turns that one test red, since its payload
+# sits behind the second cluster, not the first.
+
+
+def test_unwrap_budget_exceeded_gets_its_own_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The denial that fires because this floor gave up unwrapping before
+    reaching the innermost command must not reuse `HOOK_FLOOR_BYPASS`'s
+    text -- that text says "this call would skip or disable the git
+    hooks", a claim the floor is in no position to make about a command it
+    never actually finished reading. `UNWRAP_BUDGET_EXCEEDED` says the
+    narrower, accurate thing instead."""
+    assert _decide(_THREE_LAYERS_OF_EVAL).reason == hook.HOOK_FLOOR_BYPASS
+    monkeypatch.setattr(hook_fences, "_MAX_UNWRAP", 2)
+    decision = _decide(_THREE_LAYERS_OF_EVAL)
+    assert decision.permission == "deny"
+    assert decision.reason == hook.UNWRAP_BUDGET_EXCEEDED
+    assert decision.reason != hook.HOOK_FLOOR_BYPASS
+
+
+def test_command_past_the_length_cap_in_bytes_but_not_characters_is_denied() -> None:
+    """65,536 four-byte UTF-8 characters is 256 KiB of actual encoded
+    text, four times the cap's own intent, but exactly at the character
+    cap -- `len()` counts code points, not bytes. The byte-length check
+    added beside the character one catches what the character one alone
+    cannot."""
+    char = "\U0001f600"  # 4 bytes in UTF-8, 1 code point
+    command = "echo " + (char * (hook._MAX_SCANNED_COMMAND_LENGTH - 5))  # noqa: SLF001
+    assert len(command) <= hook._MAX_SCANNED_COMMAND_LENGTH  # noqa: SLF001
+    assert len(command.encode("utf-8")) > hook._MAX_SCANNED_COMMAND_LENGTH  # noqa: SLF001
+    assert _decide(command).permission == "deny"

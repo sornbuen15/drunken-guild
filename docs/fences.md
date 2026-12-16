@@ -296,6 +296,25 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   slower, for every shape measured (instant denial instead of 8-150 s); at 64 KiB, under the cap,
   this head still runs the full scan at roughly the same 2-5x-slower rate round 5 measured and did
   not change. All fixed and tested (`tests/test_dg601_adversarial_review.py`).
+- **DG-601, round 7 (2026-12-16): an independent reviewer found round 6's own `bash -c`/`sh -c`
+  handling read the *last* `-c`-shaped token in a line, not the first one a real shell actually
+  runs, so a later, inert positional argument that merely looked like `-c` could make the one real
+  `-c` argument -- the secret floor, a protected-branch push, or Python fed its program on stdin --
+  never get read at all.** Fixed by reading the token after *every* `-c`-shaped cluster, not only
+  one of them: over-inclusive on purpose, the same way the rest of this floor already is -- scanning
+  one token too many costs nothing, missing the one real command costs everything. Five inputs the
+  reviewer found and four siblings are pinned, confirmed failing on the pre-fix head first. Six
+  mutations the reviewer found no test caught are now each pinned and shown failing by hand against
+  the one piece of code they remove: the original checks module's own call running for the
+  `PowerShell` tool too, the exact 64 KiB length-cap number, the `env`/`export` branch of the
+  env-skip prefix, `push` in the original `--no-verify` subcommand list, the fixture's own
+  `PowerShell` entries, and reading only the first `-c`-shaped cluster rather than every one. Two
+  smaller fixes rode along: the length cap now also checks the UTF-8 *byte* length, not only
+  Python's own character count, since 65,536 four-byte characters is 256 KiB of actual text at
+  exactly the character cap; and a command denied only because this floor ran out of its own
+  bounded budget to keep unwrapping now says so, rather than reusing the hook-bypass wording, since
+  the floor never actually finished reading it either way. All fixed and tested
+  (`tests/test_dg601_adversarial_review.py`).
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule

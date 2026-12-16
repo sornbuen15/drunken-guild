@@ -121,6 +121,19 @@ HOOK_FLOOR_BYPASS = (
     "this one — raise it with the Boss directly if it genuinely needs to happen."
 )
 
+#: Distinct from :data:`HOOK_FLOOR_BYPASS`: this command was not read down
+#: to its innermost layer at all, so the floor has no opinion on whether it
+#: actually skips a hook -- only that it could not finish checking in the
+#: room it allows itself, and a partial read that found nothing denying is
+#: not the same thing as one that denies nothing.
+UNWRAP_BUDGET_EXCEEDED = (
+    "Blocked by the hook floor itself, not by a settings.json rule: this "
+    "command is nested behind more wrapper layers than the floor unwraps "
+    "before giving up, so its innermost command was never actually read. "
+    "Nothing overrides this one — raise it with the Boss directly if it "
+    "genuinely needs this many layers, or rewrite it with fewer."
+)
+
 #: The largest Bash/PowerShell command text this floor scans in full.
 #: Measured, not guessed: a 64 KiB command built from many short segments
 #: or one long one still completes in a couple of seconds; several of this
@@ -145,11 +158,24 @@ def _exceeds_scan_length_cap(tool_name: str, tool_input: dict[str, Any]) -> bool
     always a safe overflow outcome: it can never let through a command
     that a full scan would otherwise have denied, only ever add a denial
     on a shape every check below would have had to read in full to judge
-    at all."""
+    at all.
+
+    Checked on both the character count and the UTF-8 encoded byte count:
+    Python's own ``len`` counts code points, so 65,536 four-byte characters
+    (256 KiB of actual UTF-8 text) would otherwise read as "at the cap" and
+    pass through to a full scan sized for a quarter of that. Either one
+    past the cap is enough to deny; this only ever adds a denial next to
+    the character-count one, never removes it.
+    """
     if tool_name not in hook_fences.SHELL_TOOLS:
         return False
     command_text = str(tool_input.get("command", ""))
-    return len(command_text) > _MAX_SCANNED_COMMAND_LENGTH
+    if len(command_text) > _MAX_SCANNED_COMMAND_LENGTH:
+        return True
+    return (
+        len(command_text.encode("utf-8", errors="surrogatepass"))
+        > _MAX_SCANNED_COMMAND_LENGTH
+    )
 
 
 #: Git subcommands whose own `--no-verify` flag skips a hook (DG-465). `-n` is
@@ -2205,12 +2231,21 @@ def _bypasses_hook_floor_via_inner_lines(
     )
 
 
-def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -> bool:
+def _bypasses_hook_floor(
+    tool_name: str, tool_input: dict[str, Any], cwd: str
+) -> Optional[str]:
     """DG-465, the floor's third rule: the shapes that disable a hook rather
     than going around it honestly. Hardcoded here, not read from
     ``settings.json`` -- a settings rule matches a command by prefix and
     cannot see a flag mid-command, which is exactly the shape every one of
     these takes.
+
+    Returns the specific deny reason, or ``None`` when nothing here fires --
+    almost always :data:`HOOK_FLOOR_BYPASS`, except for the one case that is
+    not actually a finding of "this skips a hook": a command this floor gave
+    up unwrapping before reaching its innermost layer, which gets its own,
+    narrower :data:`UNWRAP_BUDGET_EXCEEDED` instead, since the floor has no
+    opinion on what it never finished reading.
 
     Reads ``Bash`` and ``PowerShell`` the same way: :data:`hook_fences.
     SHELL_TOOLS` is the one list of tools whose ``command`` this floor
@@ -2248,19 +2283,23 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
         # written) is data, not a command; a heredoc fed to a shell is kept.
         command = hook_fences.without_heredoc_bodies(raw, powershell=powershell)
         if hook_floor_original_checks.denies_by_original_checks(command):
-            return True
+            return HOOK_FLOOR_BYPASS
         if hook_fences.unwrap_budget_exceeded(command, powershell):
-            return True
+            return UNWRAP_BUDGET_EXCEEDED
         if _bypasses_hook_floor_via_wrappers(
             command, powershell
         ) or _bypasses_hook_floor_via_inner_lines(command, powershell, cwd):
-            return True
+            return HOOK_FLOOR_BYPASS
         if _command_names_hooks_dir_as_target(command):
-            return True
-        return _bypasses_hook_floor_via_ansi_c_decode(raw, command, powershell)
+            return HOOK_FLOOR_BYPASS
+        if _bypasses_hook_floor_via_ansi_c_decode(raw, command, powershell):
+            return HOOK_FLOOR_BYPASS
+        return None
     if pr.canonical_tool(tool_name) == pr.EDIT_TOOL_CANONICAL:
-        return _bypasses_hook_floor_edit(tool_input, cwd)
-    return False
+        if _bypasses_hook_floor_edit(tool_input, cwd):
+            return HOOK_FLOOR_BYPASS
+        return None
+    return None
 
 
 def _bypasses_hook_floor_via_ansi_c_decode(
@@ -2364,8 +2403,9 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # 3. DG-465: the floor's own rule, not a settings.json one. Disabling the
     # gate is exactly the one thing a settings rule cannot be trusted to deny
     # for itself -- it matches by prefix and never sees a flag mid-command.
-    if _bypasses_hook_floor(tool_name, tool_input, cwd):
-        return Decision("deny", HOOK_FLOOR_BYPASS)
+    hook_floor_bypass_reason = _bypasses_hook_floor(tool_name, tool_input, cwd)
+    if hook_floor_bypass_reason is not None:
+        return Decision("deny", hook_floor_bypass_reason)
 
     # 4. DG-578: installed guild skills and agents are read-only to agents; the
     # rules they carry change in the guild repository and arrive by reinstall.

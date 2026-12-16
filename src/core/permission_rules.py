@@ -601,27 +601,6 @@ def _strip_prefixes(tokens: list[str]) -> list[str]:
     return tokens[i:]
 
 
-def _shell_dash_c_index(tokens: list[str]) -> Optional[int]:
-    """The index of the *last* ``-c`` (or a bundled short-flag cluster
-    ending in it, ``-lc``, ``-xc``) in *tokens*, past the program name
-    itself -- or ``None`` when there is none.
-
-    A real shell only ever takes one: ``bash -c 'X'`` is the only ordinary
-    shape there is. The last occurrence matters for ``bash -c bash -c bash
-    -c ... 'X'`` -- noise built entirely out of repeated ``bash -c`` pairs,
-    with the one real command only reachable after every one of them is
-    stripped off. The *first* occurrence would find ``bash`` itself (the
-    very next word, another one of the pairs) as the supposed command,
-    only one layer unwrapped at a time, needing as many unwrap steps as
-    there are pairs; the last occurrence reaches the real command in one.
-    """
-    found: Optional[int] = None
-    for i, token in enumerate(tokens[1:], start=1):
-        if _SHELL_C_CLUSTER.match(token):
-            found = i
-    return found
-
-
 def _inner_commands(tokens: list[str]) -> list[str]:
     """The command lines *tokens* hands to another program to run.
 
@@ -629,8 +608,20 @@ def _inner_commands(tokens: list[str]) -> list[str]:
     ``op run [options] -- <command>``, the text after *every* ``--`` -- a
     quoted option value can itself be ``--``, so the first one is not
     necessarily the separator; for ``sh|bash|... -c '<command>'``, the
-    ``-c`` argument. Split out of :func:`wrapped_commands` to keep that loop
-    under the project's complexity limit.
+    token after *every* ``-c``-shaped cluster, past the program name and
+    short of the last token.
+
+    A real shell only ever runs *one* ``-c`` argument -- ``bash -c 'X' a b``
+    runs ``X`` and hands it ``a``, ``b`` as ``$0``, ``$1``; a later token
+    that happens to look like ``-c`` too is just one of those positional
+    arguments, not a second invocation. But this floor does not try to
+    tell "the one that runs" apart from "a positional argument that looks
+    like one" -- a positional value can itself be the hidden payload
+    (``bash -c 'git push origin main' _ -c y`` is a real push even though
+    the trailing ``-c`` is noise), and the cost of reading one token too
+    many is only an extra string scanned, never a missed one. So every
+    cluster's following token is a candidate, not only the first or the
+    last.
     """
     stripped = _strip_prefixes(tokens)
     found = [shlex.join(stripped)] if stripped and stripped != tokens else []
@@ -644,9 +635,11 @@ def _inner_commands(tokens: list[str]) -> list[str]:
             if token == "--" and i + 1 < len(stripped)
         )
     elif program in _SHELL_C_PROGRAMS:
-        index = _shell_dash_c_index(stripped)
-        if index is not None and index + 1 < len(stripped):
-            found.append(stripped[index + 1])
+        found.extend(
+            stripped[i + 1]
+            for i in range(1, len(stripped) - 1)
+            if _SHELL_C_CLUSTER.match(stripped[i])
+        )
     return found
 
 
