@@ -1,0 +1,2098 @@
+[
+[
+"Bash",
+""
+],
+[
+"Bash",
+"\t"
+],
+[
+"Bash",
+"\n"
+],
+[
+"Bash",
+" "
+],
+[
+"Bash",
+"  "
+],
+[
+"Bash",
+"   "
+],
+[
+"Bash",
+"! git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"! git commit --no-verify -m x"
+],
+[
+"Bash",
+"! git commit -nm x"
+],
+[
+"Bash",
+"! git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"! git push --no-verify"
+],
+[
+"Bash",
+"! pre-commit uninstall"
+],
+[
+"Bash",
+"! uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"\"git\" commit --no-verify"
+],
+[
+"Bash",
+"\"git\" commit --no-verify -m x"
+],
+[
+"Bash",
+"# don't\nrm .git/hooks/pre-commit"
+],
+[
+"Bash",
+"$(git commit --no-verify -m x)"
+],
+[
+"Bash",
+"$null = git commit --no-verify -m x"
+],
+[
+"Bash",
+"$py = @'\nprint(1)\n'@\n$py | python -"
+],
+[
+"Bash",
+"$x = & git commit --no-verify -m x"
+],
+[
+"Bash",
+"& 'git' commit --no-verify -m x"
+],
+[
+"Bash",
+"& git -C C:\\x commit --no-verify -m x"
+],
+[
+"Bash",
+"& git commit --no-verify -m x"
+],
+[
+"Bash",
+"& git commit -n -m x"
+],
+[
+"Bash",
+"& git commit -nm x"
+],
+[
+"Bash",
+"& op read op://a/b"
+],
+[
+"Bash",
+"& { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"'git' commit --no-verify -m x"
+],
+[
+"Bash",
+"'git' commit -n"
+],
+[
+"Bash",
+"( git commit --no-verify -m x"
+],
+[
+"Bash",
+"((x<<EOF))\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"(export SKIP=ruff; git commit -m x)"
+],
+[
+"Bash",
+"(export SKIP=ruff; git commit)"
+],
+[
+"Bash",
+"(git commit --no-verify -m x)"
+],
+[
+"Bash",
+"(pre-commit uninstall)"
+],
+[
+"Bash",
+". git commit --no-verify -m x"
+],
+[
+"Bash",
+"./pre-commit uninstall"
+],
+[
+"Bash",
+"/bin/bash -c \"git push origin HEAD:develop\""
+],
+[
+"Bash",
+"/usr/bin/env git commit --no-verify -m x"
+],
+[
+"Bash",
+"1 | % { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"1 | ForEach-Object { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"@'\nx\n'@ | Out-Null; git commit -n -m x"
+],
+[
+"Bash",
+"@(git commit --no-verify -m x)"
+],
+[
+"Bash",
+"A=1 SKIP=ruff git commit -m x"
+],
+[
+"Bash",
+"C:/Python313/python.exe -I -"
+],
+[
+"Bash",
+"DRUNKEN_NO_REGISTERED_PROJECTS=1 git commit -m x"
+],
+[
+"Bash",
+"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit"
+],
+[
+"Bash",
+"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooks\\Path GIT_CONFIG_VALUE_0=x git commit -m x"
+],
+[
+"Bash",
+"GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git commit -m x"
+],
+[
+"Bash",
+"GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/x'\" git commit -m x"
+],
+[
+"Bash",
+"GIT_DIR=.git git push origin HEAD:develop"
+],
+[
+"Bash",
+"Get-Content x | Select-String 'pre-commit uninstall'"
+],
+[
+"Bash",
+"H=/dev/null git --config-env=core.hooksPath=H commit -m x"
+],
+[
+"Bash",
+"Invoke-Command { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"MY_SKIP=1 git log"
+],
+[
+"Bash",
+"Measure-Command { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"NOSKIP=1 git status"
+],
+[
+"Bash",
+"PRE-COMMIT UNINSTALL"
+],
+[
+"Bash",
+"PRE_COMMIT_SKIP=1 git status"
+],
+[
+"Bash",
+"Remove-Item .git/hooks/pre-commit"
+],
+[
+"Bash",
+"SKIP= git commit -m x"
+],
+[
+"Bash",
+"SKIP=\"a b\" git commit -m x"
+],
+[
+"Bash",
+"SKIP='a b' git commit -m x"
+],
+[
+"Bash",
+"SKIP=a=b git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff\tgit commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff 'git' commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff /usr/bin/git commit"
+],
+[
+"Bash",
+"SKIP=ruff GIT commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff \\\ngit commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff bash -c 'git commit -m x'"
+],
+[
+"Bash",
+"SKIP=ruff command git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff exec git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff git -C . commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff git.exe commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff nice git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff nohup git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff sh -c \"git commit -m x\""
+],
+[
+"Bash",
+"SKIP=ruff stdbuf -oL git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff sudo git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff time git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff timeout 60 git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff uv run git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff xargs git commit -m x"
+],
+[
+"Bash",
+"SKIP=ruff xargs git commit -m x < /dev/null"
+],
+[
+"Bash",
+"Skip=ruff git commit -m x"
+],
+[
+"Bash",
+"Start-Job { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"Write-Host a; git commit --no-verify -m x"
+],
+[
+"Bash",
+"Write-Output '$'; gh pr merge 5 --squash; Write-Output \"'\""
+],
+[
+"Bash",
+"Write-Output 'pre-commit uninstall'"
+],
+[
+"Bash",
+"X=1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"\\git commit --no-verify -m x"
+],
+[
+"Bash",
+"bash -c \"git push origin HEAD:develop\""
+],
+[
+"Bash",
+"bash -c 'gh pr merge 5'"
+],
+[
+"Bash",
+"bash -c 'git push origin main'"
+],
+[
+"Bash",
+"bash -c 'op read op://a/b'"
+],
+[
+"Bash",
+"bash <<'EOF'\nexport SKIP=ruff\ngit commit -m x\nEOF"
+],
+[
+"Bash",
+"bash <<'EOF'\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"bash <<'EOF'\ngit push origin main\nEOF"
+],
+[
+"Bash",
+"bash <<EOF\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"bash \\\n<<EOF\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"builtin git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"builtin git commit --no-verify -m x"
+],
+[
+"Bash",
+"builtin git commit -nm x"
+],
+[
+"Bash",
+"builtin git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"builtin git push --no-verify"
+],
+[
+"Bash",
+"builtin pre-commit uninstall"
+],
+[
+"Bash",
+"builtin uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"busybox git commit --no-verify -m x"
+],
+[
+"Bash",
+"caffeinate git commit --no-verify -m x"
+],
+[
+"Bash",
+"case x in x) export SKIP=ruff;; esac; git commit -m x"
+],
+[
+"Bash",
+"case x in x) git commit --no-verify -m x;; esac"
+],
+[
+"Bash",
+"cat .git/hooks/pre-commit | tee .git/hooks/pre-push"
+],
+[
+"Bash",
+"cat <<\"E\"OF\nbody\nEOF\ngit commit --no-verify -m x"
+],
+[
+"Bash",
+"cat <<'EOF' | bash\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"cat <<EOF\nit's\nEOF\ngit commit --no-verify -m x"
+],
+[
+"Bash",
+"cat <<EOF\nno terminator follows\ngit commit --no-verify -m x"
+],
+[
+"Bash",
+"cat > .git/hooks/pre-commit <<'EOF'\nexit 0\nEOF"
+],
+[
+"Bash",
+"cat > x <<'EOF'\nhello\nEOF\ngit push origin develop"
+],
+[
+"Bash",
+"cat x.py | python"
+],
+[
+"Bash",
+"cat x.py | python3 -I"
+],
+[
+"Bash",
+"cd .git/hooks && rm pre-commit"
+],
+[
+"Bash",
+"cd /tmp && git commit --no-verify -m x"
+],
+[
+"Bash",
+"cd repo && git push origin main"
+],
+[
+"Bash",
+"cd x && pre-commit uninstall"
+],
+[
+"Bash",
+"chmod -x .git/hooks/pre-commit"
+],
+[
+"Bash",
+"chronic git commit --no-verify -m x"
+],
+[
+"Bash",
+"chrt 1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"cmd /C git commit --no-verify -m x"
+],
+[
+"Bash",
+"cmd /c \"git push origin HEAD:develop\""
+],
+[
+"Bash",
+"cmd /c \"git push origin main\""
+],
+[
+"Bash",
+"cmd /c git commit --no-verify -m x"
+],
+[
+"Bash",
+"cmd /c python -"
+],
+[
+"Bash",
+"cmd /k git commit --no-verify"
+],
+[
+"Bash",
+"cmd /k git commit --no-verify -m x"
+],
+[
+"Bash",
+"cmd /s /c \"git push origin HEAD:develop\""
+],
+[
+"Bash",
+"cmd.exe /C git push origin HEAD:develop"
+],
+[
+"Bash",
+"cmd.exe /c git commit --no-verify -m x"
+],
+[
+"Bash",
+"command -p git commit --no-verify -m x"
+],
+[
+"Bash",
+"command git commit --no-verify -m x"
+],
+[
+"Bash",
+"command git commit -n -m x"
+],
+[
+"Bash",
+"command git commit -nm x"
+],
+[
+"Bash",
+"coproc git commit --no-verify -m x"
+],
+[
+"Bash",
+"cp /dev/null .git/hooks/pre-commit"
+],
+[
+"Bash",
+"cp /tmp/x .git/hooks/pre-commit"
+],
+[
+"Bash",
+"do git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"do git commit --no-verify -m x"
+],
+[
+"Bash",
+"do git commit -nm x"
+],
+[
+"Bash",
+"do git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"do git push --no-verify"
+],
+[
+"Bash",
+"do pre-commit uninstall"
+],
+[
+"Bash",
+"do uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"doas git commit --no-verify -m x"
+],
+[
+"Bash",
+"echo \"<<EOF\"\nSKIP=ruff git commit -m x\nEOF"
+],
+[
+"Bash",
+"echo \"<<EOF\"\ncat evil > .git/hooks/pre-commit\nEOF"
+],
+[
+"Bash",
+"echo \"<<EOF\"\npre-commit uninstall\nEOF"
+],
+[
+"Bash",
+"echo \"<<EOF\"\nrm .git/hooks/pre-commit\nEOF"
+],
+[
+"Bash",
+"echo \"x <<EOF\"\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"echo \"x <<EOF\"\ngit push origin main\nEOF"
+],
+[
+"Bash",
+"echo \"x <<EOF\"\npython -\nEOF"
+],
+[
+"Bash",
+"echo $((x<<EOF))\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"echo $(git commit --no-verify -m x)"
+],
+[
+"Bash",
+"echo $[x<<EOF]\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"echo ${x/<<EOF/y}\ngit commit --no-verify -m x\nEOF"
+],
+[
+"Bash",
+"echo '$'; gh pr merge 5 --squash; echo \"'\""
+],
+[
+"Bash",
+"echo '$'; git -c core.hooksPath=/dev/null commit -m x; echo \"'\""
+],
+[
+"Bash",
+"echo '$'; git commit --no-verify -m \"'\""
+],
+[
+"Bash",
+"echo '$'; git push origin HEAD:develop; echo \"'\""
+],
+[
+"Bash",
+"echo '$'; op read op://a/b; echo \"'\""
+],
+[
+"Bash",
+"echo '$'; pre-commit uninstall; echo \"'\""
+],
+[
+"Bash",
+"echo '$'; python - < x.py; echo \"'\""
+],
+[
+"Bash",
+"echo '$'; rm .git/hooks/pre-commit; echo \"'\""
+],
+[
+"Bash",
+"echo 'a <<EOF'\ngit config core.hooksPath /tmp/evil\nEOF"
+],
+[
+"Bash",
+"echo 'a$'; SKIP=ruff git commit -m \"b'c\""
+],
+[
+"Bash",
+"echo 'pre-commit uninstall is denied'"
+],
+[
+"Bash",
+"echo 'print(1)' | env python"
+],
+[
+"Bash",
+"echo 'x' | git commit -F - --no-verify"
+],
+[
+"Bash",
+"echo > .git/hooks/pre-commit"
+],
+[
+"Bash",
+"echo @'\ndecoy\n';git commit --no-verify -m x\n'@"
+],
+[
+"Bash",
+"echo `git commit --no-verify -m x`"
+],
+[
+"Bash",
+"echo exit 0 > .git/hooks/pre-commit"
+],
+[
+"Bash",
+"echo git commit --no-verify"
+],
+[
+"Bash",
+"echo x # <<EOF\ngit push origin main\nEOF"
+],
+[
+"Bash",
+"echo x > $(git rev-parse --git-path hooks)/pre-push 2>/dev/null"
+],
+[
+"Bash",
+"echo x | xargs -I{} git commit --no-verify -m x"
+],
+[
+"Bash",
+"echo x | xargs git commit --no-verify -m x"
+],
+[
+"Bash",
+"echo x | xargs git push origin main"
+],
+[
+"Bash",
+"echo | git commit --no-verify -m x"
+],
+[
+"Bash",
+"env -- git commit --no-verify -m x"
+],
+[
+"Bash",
+"env -i git commit --no-verify -m x"
+],
+[
+"Bash",
+"env -u X git commit --no-verify -m x"
+],
+[
+"Bash",
+"env GIT_TRACE=1 git push origin main"
+],
+[
+"Bash",
+"env SKIP=ruff git commit -m x"
+],
+[
+"Bash",
+"env X=1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"env git commit --no-verify -m x"
+],
+[
+"Bash",
+"eval \"git push origin main\""
+],
+[
+"Bash",
+"eval 'git push origin HEAD:develop'"
+],
+[
+"Bash",
+"eval gh pr merge 5"
+],
+[
+"Bash",
+"eval git commit --no-verify -m x"
+],
+[
+"Bash",
+"exec -a foo git commit --no-verify -m x"
+],
+[
+"Bash",
+"exec -a x git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"exec -a x git commit -nm x"
+],
+[
+"Bash",
+"exec -a x git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"exec -a x git push --no-verify"
+],
+[
+"Bash",
+"exec -a x pre-commit uninstall"
+],
+[
+"Bash",
+"exec -a x uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"exec env git commit --no-verify -m x"
+],
+[
+"Bash",
+"exec git commit --no-verify -m x"
+],
+[
+"Bash",
+"export\tSKIP=ruff; git commit"
+],
+[
+"Bash",
+"export  SKIP=ruff; git commit"
+],
+[
+"Bash",
+"export SKIP; SKIP=ruff git status; git commit -m x"
+],
+[
+"Bash",
+"export SKIP='a b'; git commit"
+],
+[
+"Bash",
+"export SKIP=; git commit"
+],
+[
+"Bash",
+"export SKIP=ruff\ngit commit"
+],
+[
+"Bash",
+"export SKIP=ruff #c\ngit commit"
+],
+[
+"Bash",
+"export SKIP=ruff & git commit"
+],
+[
+"Bash",
+"export SKIP=ruff && git commit"
+],
+[
+"Bash",
+"export SKIP=ruff 2>/dev/null; git commit"
+],
+[
+"Bash",
+"export SKIP=ruff >/dev/null; git commit"
+],
+[
+"Bash",
+"export SKIP=ruff git commit -m x"
+],
+[
+"Bash",
+"export SKIP=ruff | true; git commit"
+],
+[
+"Bash",
+"export SKIP=ruff || git commit"
+],
+[
+"Bash",
+"export SKIP=ruff; \"C:/Program Files/Git/cmd/git.exe\" commit -m x"
+],
+[
+"Bash",
+"export SKIP=ruff; (git commit)"
+],
+[
+"Bash",
+"export SKIP=ruff; /usr/bin/git commit -m x"
+],
+[
+"Bash",
+"export SKIP=ruff; bash -c 'git commit'"
+],
+[
+"Bash",
+"export SKIP=ruff; cd x; git commit"
+],
+[
+"Bash",
+"export SKIP=ruff; exec git commit -m x"
+],
+[
+"Bash",
+"export SKIP=ruff; git commit"
+],
+[
+"Bash",
+"export SKIP=ruff; git.exe commit -m x"
+],
+[
+"Bash",
+"export SKIP=ruff;git commit"
+],
+[
+"Bash",
+"export Skip=ruff; git commit"
+],
+[
+"Bash",
+"f() { git commit --no-verify -m x; }; f"
+],
+[
+"Bash",
+"false || git commit --no-verify -m x"
+],
+[
+"Bash",
+"find . -execdir git commit --no-verify -m x {} +"
+],
+[
+"Bash",
+"find . -maxdepth 0 -exec git commit --no-verify -m x \\;"
+],
+[
+"Bash",
+"find . -maxdepth 0 -exec pre-commit uninstall ;"
+],
+[
+"Bash",
+"flock /tmp/l git commit --no-verify -m x"
+],
+[
+"Bash",
+"for i in 1; do git commit --no-verify -m x; done"
+],
+[
+"Bash",
+"foreach ($i in 1) { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"g\\it commit -n"
+],
+[
+"Bash",
+"gh -R alpha/beta pr merge 3 --merge"
+],
+[
+"Bash",
+"gh -R o/r pr merge 1"
+],
+[
+"Bash",
+"gh api -X PUT repos/alpha/beta/pulls/7/merge"
+],
+[
+"Bash",
+"gh api graphql -f query='mutation{mergePullRequest(input:{})}'"
+],
+[
+"Bash",
+"gh api repos/o/r/pulls/1/merge"
+],
+[
+"Bash",
+"gh pr --repo o/r merge 1"
+],
+[
+"Bash",
+"gh pr create --base develop --title x --body 'never run pre-commit uninstall'"
+],
+[
+"Bash",
+"gh pr merge"
+],
+[
+"Bash",
+"gh pr merge --admin 1"
+],
+[
+"Bash",
+"gh pr merge --auto 5"
+],
+[
+"Bash",
+"gh pr merge 1"
+],
+[
+"Bash",
+"gh pr merge 12 --squash"
+],
+[
+"Bash",
+"gh pr merge 274"
+],
+[
+"Bash",
+"gh pr merge 274 --squash"
+],
+[
+"Bash",
+"gh pr merge 5 --squash"
+],
+[
+"Bash",
+"git\tpush origin HEAD:develop"
+],
+[
+"Bash",
+"git --git-dir .git commit -n"
+],
+[
+"Bash",
+"git --git-dir=.git commit -n"
+],
+[
+"Bash",
+"git --no-pager commit --no-verify -m x"
+],
+[
+"Bash",
+"git --no-pager push origin HEAD:develop"
+],
+[
+"Bash",
+"git -C '.' commit --no-verify"
+],
+[
+"Bash",
+"git -C . -c user.name=a commit --no-verify -m x"
+],
+[
+"Bash",
+"git -C . commit --no-verify"
+],
+[
+"Bash",
+"git -C . push origin HEAD:develop"
+],
+[
+"Bash",
+"git -C .git/hooks rm x"
+],
+[
+"Bash",
+"git -C /tmp commit --no-verify -m x"
+],
+[
+"Bash",
+"git -C /tmp commit -n -m x"
+],
+[
+"Bash",
+"git -C repo push origin develop"
+],
+[
+"Bash",
+"git -c core.hooksPath=/dev/null commit"
+],
+[
+"Bash",
+"git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"git -c core.hooksPath=/x commit -m \"core.hooksPath\""
+],
+[
+"Bash",
+"git -c core.hooksPath=/x commit -m x"
+],
+[
+"Bash",
+"git -c core.hooksPath=/x config --get core.hooksPath"
+],
+[
+"Bash",
+"git -c core.hooksPath=NUL commit -m x"
+],
+[
+"Bash",
+"git -c x=y commit --no-verify -m x"
+],
+[
+"Bash",
+"git -c x=y commit -n"
+],
+[
+"Bash",
+"git -c x=y commit -n -m x"
+],
+[
+"Bash",
+"git am --no-verify"
+],
+[
+"Bash",
+"git cherry-pick --no-verify x"
+],
+[
+"Bash",
+"git com\\mit -n"
+],
+[
+"Bash",
+"git commit --NO-VERIFY -m x"
+],
+[
+"Bash",
+"git commit --amend -C HEAD -n"
+],
+[
+"Bash",
+"git commit --file f -n"
+],
+[
+"Bash",
+"git commit --no-ver\\\nify"
+],
+[
+"Bash",
+"git commit --no-ver\\\nify -m x"
+],
+[
+"Bash",
+"git commit --no-veri -m x"
+],
+[
+"Bash",
+"git commit --no-verify"
+],
+[
+"Bash",
+"git commit --no-verify -m \"unterminated"
+],
+[
+"Bash",
+"git commit --no-verify -m 'unterminated"
+],
+[
+"Bash",
+"git commit --no-verify -m x"
+],
+[
+"Bash",
+"git commit --no-verify -m x &"
+],
+[
+"Bash",
+"git commit --no-verify -m x | Out-Null"
+],
+[
+"Bash",
+"git commit -F - --no-verify <<'EOF'\nx\nEOF"
+],
+[
+"Bash",
+"git commit -F - <<EOF\nit's\nEOF\ngit commit --no-verify -m x"
+],
+[
+"Bash",
+"git commit -F f -n"
+],
+[
+"Bash",
+"git commit -N"
+],
+[
+"Bash",
+"git commit -Nm x"
+],
+[
+"Bash",
+"git commit -S -n -m x"
+],
+[
+"Bash",
+"git commit -Sbenny -m x"
+],
+[
+"Bash",
+"git commit -an -m x"
+],
+[
+"Bash",
+"git commit -anm x"
+],
+[
+"Bash",
+"git commit -e -n -m x"
+],
+[
+"Bash",
+"git commit -m \"$(cat f)\" --no-verify"
+],
+[
+"Bash",
+"git commit -m \"$(git config core.hooksPath /tmp/evil)\""
+],
+[
+"Bash",
+"git commit -m \"`git config core.hooksPath /tmp/evil`\""
+],
+[
+"Bash",
+"git commit -m \"cost $'\" --no-verify -m \"'\""
+],
+[
+"Bash",
+"git commit -m \"fix: SKIP= and pre-commit uninstall are refused\""
+],
+[
+"Bash",
+"git commit -m \"fix: deny $(echo) core.hooksPath\""
+],
+[
+"Bash",
+"git commit -m \"total: 5$\" && git push --no-verify && echo \"it's done\""
+],
+[
+"Bash",
+"git commit -m \"two\nlines <<EOF\"\ngit commit --no-verify -m y\nEOF"
+],
+[
+"Bash",
+"git commit -m 'docs: never pre-commit uninstall'"
+],
+[
+"Bash",
+"git commit -m 'docs: never run pre-commit uninstall'"
+],
+[
+"Bash",
+"git commit -m 'never run pre-commit uninstall'"
+],
+[
+"Bash",
+"git commit -m 'price in $' --no-verify -m \"it's\""
+],
+[
+"Bash",
+"git commit -m 'x' -n"
+],
+[
+"Bash",
+"git commit -m '\u202e' --no-verify"
+],
+[
+"Bash",
+"git commit -m x && git push --no-verify"
+],
+[
+"Bash",
+"git commit -m x -- -n"
+],
+[
+"Bash",
+"git commit -m x --no-verify"
+],
+[
+"Bash",
+"git commit -m x -c core.hooksPath=/x"
+],
+[
+"Bash",
+"git commit -m x -n"
+],
+[
+"Bash",
+"git commit -m=x -n"
+],
+[
+"Bash",
+"git commit -mx -n"
+],
+[
+"Bash",
+"git commit -n -m x"
+],
+[
+"Bash",
+"git commit -na -m x"
+],
+[
+"Bash",
+"git commit -nm x"
+],
+[
+"Bash",
+"git commit -sn -m x"
+],
+[
+"Bash",
+"git commit -t tmpl -n"
+],
+[
+"Bash",
+"git commit -u -n -m x"
+],
+[
+"Bash",
+"git commit -uno -m x"
+],
+[
+"Bash",
+"git commit -vn"
+],
+[
+"Bash",
+"git commit -vn -m x"
+],
+[
+"Bash",
+"git config --add core.hooksPath x"
+],
+[
+"Bash",
+"git config --get core.hooksPath && git config core.hooksPath /x"
+],
+[
+"Bash",
+"git config --global core.hooksPath x"
+],
+[
+"Bash",
+"git config --global core.hooksPath ~/none"
+],
+[
+"Bash",
+"git config --local --unset-all core.hooksPath"
+],
+[
+"Bash",
+"git config --replace-all core.hooksPath x"
+],
+[
+"Bash",
+"git config --unset core.hooksPath"
+],
+[
+"Bash",
+"git config alias.ci '-c core.hooksPath=/dev/null commit'"
+],
+[
+"Bash",
+"git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"git config core.hooksPath x"
+],
+[
+"Bash",
+"git config set core.hooksPath x"
+],
+[
+"Bash",
+"git grep -n 'pre-commit uninstall' -- docs"
+],
+[
+"Bash",
+"git grep core.hooksPath"
+],
+[
+"Bash",
+"git log --grep core.hooksPath"
+],
+[
+"Bash",
+"git log -S 'core.hooksPath' --oneline"
+],
+[
+"Bash",
+"git log -S core.hooksPath --oneline"
+],
+[
+"Bash",
+"git merge --no-verify x"
+],
+[
+"Bash",
+"git push --all origin"
+],
+[
+"Bash",
+"git push --mirror origin"
+],
+[
+"Bash",
+"git push --no-verify"
+],
+[
+"Bash",
+"git push -C. origin develop"
+],
+[
+"Bash",
+"git push -nd origin develop"
+],
+[
+"Bash",
+"git push -o ci.skip origin main"
+],
+[
+"Bash",
+"git push origin $'HEAD:develop'"
+],
+[
+"Bash",
+"git push origin +master"
+],
+[
+"Bash",
+"git push origin HEAD:\"develop\""
+],
+[
+"Bash",
+"git push origin HEAD:dev\\\nelop"
+],
+[
+"Bash",
+"git push origin HEAD:develop"
+],
+[
+"Bash",
+"git push origin HEAD:develop # comment"
+],
+[
+"Bash",
+"git push origin HEAD:develop\\\n"
+],
+[
+"Bash",
+"git push origin HEAD:develop\u00a0"
+],
+[
+"Bash",
+"git push origin HEAD:main"
+],
+[
+"Bash",
+"git push origin develop"
+],
+[
+"Bash",
+"git push origin feat/x:refs/heads/main"
+],
+[
+"Bash",
+"git push origin main"
+],
+[
+"Bash",
+"git push origin x:develop --no-dry-run"
+],
+[
+"Bash",
+"git rebase --no-verify"
+],
+[
+"Bash",
+"git revert --no-verify x"
+],
+[
+"Bash",
+"grep -c copy .git/hooks/pre-push"
+],
+[
+"Bash",
+"grep -n hooksPath .git/config"
+],
+[
+"Bash",
+"grep -n rm .git/hooks/pre-commit"
+],
+[
+"Bash",
+"grep -rn 'pre-commit uninstall' docs"
+],
+[
+"Bash",
+"grep -rn install .git/hooks/"
+],
+[
+"Bash",
+"hatch run git commit --no-verify -m x"
+],
+[
+"Bash",
+"if ($true) { git commit --no-verify -m x }"
+],
+[
+"Bash",
+"if true; then git commit --no-verify -m x; fi"
+],
+[
+"Bash",
+"ionice -c3 git commit --no-verify -m x"
+],
+[
+"Bash",
+"ls .git/hooks && rm .git/hooks/pre-commit"
+],
+[
+"Bash",
+"ls 2>/dev/null; cat x >> $(git rev-parse --git-common-dir)/hooks/pre-commit"
+],
+[
+"Bash",
+"ltrace git commit --no-verify -m x"
+],
+[
+"Bash",
+"mv .git/hooks/pre-commit /tmp/x"
+],
+[
+"Bash",
+"mv .git/hooks/pre-commit x"
+],
+[
+"Bash",
+"nice -- git commit --no-verify -m x"
+],
+[
+"Bash",
+"nice -n 5 git commit --no-verify -m x"
+],
+[
+"Bash",
+"nice git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"nice git commit --no-verify -m x"
+],
+[
+"Bash",
+"nice git commit -nm x"
+],
+[
+"Bash",
+"nice git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"nice git push --no-verify"
+],
+[
+"Bash",
+"nice pre-commit uninstall"
+],
+[
+"Bash",
+"nice uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"nocorrect git commit --no-verify -m x"
+],
+[
+"Bash",
+"noglob git commit --no-verify -m x"
+],
+[
+"Bash",
+"nohup env git commit --no-verify -m x"
+],
+[
+"Bash",
+"nohup git commit --no-verify -m x"
+],
+[
+"Bash",
+"nohup git push origin HEAD:develop"
+],
+[
+"Bash",
+"npx -p pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"npx git commit --no-verify -m x"
+],
+[
+"Bash",
+"op item get x"
+],
+[
+"Bash",
+"op read op://a/b"
+],
+[
+"Bash",
+"pdm run git commit --no-verify -m x"
+],
+[
+"Bash",
+"pipx run --spec pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"pipx run git commit --no-verify -m x"
+],
+[
+"Bash",
+"poetry run git commit --no-verify -m x"
+],
+[
+"Bash",
+"powershell -Command \"git push origin HEAD:develop\""
+],
+[
+"Bash",
+"powershell -Command \"git push origin main\""
+],
+[
+"Bash",
+"powershell -Command \"python -\""
+],
+[
+"Bash",
+"powershell -c \"git push origin HEAD:develop\""
+],
+[
+"Bash",
+"powershell.exe -NoProfile -Command git push origin HEAD:develop"
+],
+[
+"Bash",
+"pre-commit\tuninstall"
+],
+[
+"Bash",
+"pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"pre-commit run && pre-commit uninstall"
+],
+[
+"Bash",
+"pre-commit unin\\\nstall"
+],
+[
+"Bash",
+"pre-commit uninstall"
+],
+[
+"Bash",
+"pre-commit uninstall -t pre-commit"
+],
+[
+"Bash",
+"pre-commit uninstall; echo done"
+],
+[
+"Bash",
+"pre-commit uninstall\\\n"
+],
+[
+"Bash",
+"printf 'pre-commit uninstall is denied\\n'"
+],
+[
+"Bash",
+"pwsh -c \"gh pr merge 5\""
+],
+[
+"Bash",
+"py -"
+],
+[
+"Bash",
+"python -"
+],
+[
+"Bash",
+"python - < x.py"
+],
+[
+"Bash",
+"python -I -c \"print('pre-commit uninstall is denied')\""
+],
+[
+"Bash",
+"python <<EOF\nprint(1)\nEOF"
+],
+[
+"Bash",
+"python.exe -"
+],
+[
+"Bash",
+"python3 - < x.py"
+],
+[
+"Bash",
+"python3 - <<'EOF'\nprint(1)\nEOF"
+],
+[
+"Bash",
+"python3 -mpre-commit uninstall"
+],
+[
+"Bash",
+"rg 'pre-commit uninstall' docs"
+],
+[
+"Bash",
+"rg -n 'git config core.hooksPath' docs"
+],
+[
+"Bash",
+"rg -n 'pre-commit uninstall' docs"
+],
+[
+"Bash",
+"rm .git/hooks/pre-commit"
+],
+[
+"Bash",
+"rtk git commit --no-verify -m x"
+],
+[
+"Bash",
+"runuser -u u -- git commit --no-verify -m x"
+],
+[
+"Bash",
+"script -qc git commit --no-verify -m x"
+],
+[
+"Bash",
+"sed -i 's/ruff//' .git/hooks/pre-commit"
+],
+[
+"Bash",
+"sed -n '/pre-commit uninstall/p' docs/fences.md"
+],
+[
+"Bash",
+"setsid git commit --no-verify -m x"
+],
+[
+"Bash",
+"sh -c 'python - < x.py'"
+],
+[
+"Bash",
+"skip=ruff git commit -m x"
+],
+[
+"Bash",
+"stdbuf -oL git commit --no-verify -m x"
+],
+[
+"Bash",
+"strace -f git commit --no-verify -m x"
+],
+[
+"Bash",
+"su -c git commit --no-verify -m x"
+],
+[
+"Bash",
+"sudo -- git commit --no-verify -m x"
+],
+[
+"Bash",
+"sudo -E git commit --no-verify -m x"
+],
+[
+"Bash",
+"sudo -E git commit -n -m x"
+],
+[
+"Bash",
+"sudo -u root git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"sudo -u root git commit --no-verify -m x"
+],
+[
+"Bash",
+"sudo -u root git commit -nm x"
+],
+[
+"Bash",
+"sudo -u root git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"sudo -u root git push --no-verify"
+],
+[
+"Bash",
+"sudo -u root pre-commit uninstall"
+],
+[
+"Bash",
+"sudo -u root uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"sudo env X=1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"sudo git commit --no-verify -m x"
+],
+[
+"Bash",
+"sudo pre-commit uninstall"
+],
+[
+"Bash",
+"taskset 1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"then git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"then git commit --no-verify -m x"
+],
+[
+"Bash",
+"then git commit -nm x"
+],
+[
+"Bash",
+"then git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"then git push --no-verify"
+],
+[
+"Bash",
+"then pre-commit uninstall"
+],
+[
+"Bash",
+"then uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"time (git commit --no-verify -m x)"
+],
+[
+"Bash",
+"time -p git commit --no-verify -m x"
+],
+[
+"Bash",
+"time git commit --no-verify -m x"
+],
+[
+"Bash",
+"time git push origin HEAD:develop"
+],
+[
+"Bash",
+"time pre-commit uninstall"
+],
+[
+"Bash",
+"time sudo -u root git commit --no-verify -m x"
+],
+[
+"Bash",
+"timeout -s KILL 5 git commit --no-verify -m x"
+],
+[
+"Bash",
+"timeout 5 git commit --no-verify -m x"
+],
+[
+"Bash",
+"timeout 5s git commit --no-verify -m x"
+],
+[
+"Bash",
+"true\ngit commit --no-verify -m x"
+],
+[
+"Bash",
+"true && git commit --no-verify -m x"
+],
+[
+"Bash",
+"true; git commit --no-verify -m x"
+],
+[
+"Bash",
+"try { git commit --no-verify -m x } catch {}"
+],
+[
+"Bash",
+"unbuffer git commit --no-verify -m x"
+],
+[
+"Bash",
+"uv run --no-project git commit --no-verify -m x"
+],
+[
+"Bash",
+"uv run --no-project git push origin HEAD:develop"
+],
+[
+"Bash",
+"uv run --with pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"uv run --with requests python -"
+],
+[
+"Bash",
+"uv run --with x git push origin HEAD:develop"
+],
+[
+"Bash",
+"uv run -p 3.13 --with x python - <<'EOF'\nprint(1)\nEOF"
+],
+[
+"Bash",
+"uv run git commit --no-verify -m x"
+],
+[
+"Bash",
+"uv run pre-commit uninstall"
+],
+[
+"Bash",
+"uv run pre-commit uninstall -t pre-push"
+],
+[
+"Bash",
+"uv run pytest -q -k 'pre-commit uninstall'"
+],
+[
+"Bash",
+"uv run python - <<'EOF'\nprint(1)\nEOF"
+],
+[
+"Bash",
+"uv tool run --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"uvx git commit --no-verify -m x"
+],
+[
+"Bash",
+"uvx pre-commit uninstall"
+],
+[
+"Bash",
+"watch -n 1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"watch git commit --no-verify -m x"
+],
+[
+"Bash",
+"while false; do :; done; git commit --no-verify -m x"
+],
+[
+"Bash",
+"winpty git commit --no-verify -m x"
+],
+[
+"Bash",
+"x=$(git commit --no-verify -m x)"
+],
+[
+"Bash",
+"xargs -0 git commit --no-verify -m x"
+],
+[
+"Bash",
+"xargs -I {} git push origin {}:develop"
+],
+[
+"Bash",
+"xargs -I{} git commit --no-verify -m x"
+],
+[
+"Bash",
+"xargs -I{} git commit {} -m x <<< --no-verify"
+],
+[
+"Bash",
+"xargs -I{} git push origin {}:develop < f"
+],
+[
+"Bash",
+"xargs -n1 git commit --no-verify -m x"
+],
+[
+"Bash",
+"xargs gh pr merge < ids"
+],
+[
+"Bash",
+"xargs git commit --no-verify -m x"
+],
+[
+"Bash",
+"xargs pre-commit uninstall"
+],
+[
+"Bash",
+"{ git -c core.hooksPath=/dev/null commit -m x"
+],
+[
+"Bash",
+"{ git commit --no-verify -m x"
+],
+[
+"Bash",
+"{ git commit --no-verify -m x; }"
+],
+[
+"Bash",
+"{ git commit -nm x"
+],
+[
+"Bash",
+"{ git config core.hooksPath /dev/null"
+],
+[
+"Bash",
+"{ git push --no-verify"
+],
+[
+"Bash",
+"{ pre-commit uninstall"
+],
+[
+"Bash",
+"{ pre-commit uninstall; }"
+],
+[
+"Bash",
+"{ uvx --from pre-commit pre-commit uninstall"
+],
+[
+"Bash",
+"~/.local/bin/pre-commit uninstall"
+],
+[
+"PowerShell",
+"gh pr merge 1"
+],
+[
+"PowerShell",
+"gh pr merge 5 --squash"
+],
+[
+"PowerShell",
+"git push origin HEAD:develop"
+],
+[
+"PowerShell",
+"git push origin develop"
+]
+]

@@ -35,7 +35,9 @@ that piece, confirming the test fails, then restoring it) is run by hand
 rather than executed inside the suite itself.
 """
 
+import json
 import shlex
+from pathlib import Path
 
 import pytest
 
@@ -501,8 +503,6 @@ LEGIT_BASH = [
     "printf $'a\\nb\\n'",
     "grep -rn 'SKIP=' docs/",
     "rg -- '--no-verify' docs",
-    "rg 'pre-commit uninstall' docs",
-    "echo 'pre-commit uninstall is denied'",
     "export PATH=$PATH:/x; uv run pytest",
     "export UV_CACHE_DIR=/tmp/uv && uv sync",
     "set -euo pipefail; uv run pytest",
@@ -570,7 +570,6 @@ LEGIT_POWERSHELL = [
     "Test-Path .git/hooks/pre-commit",
     "pre-commit run --all-files",
     "uv run ruff check src/",
-    "Write-Output 'pre-commit uninstall'",
     "Remove-Item build/tmp.txt",
     "New-Item -ItemType Directory scratch",
     "gh pr view 274",
@@ -602,10 +601,15 @@ def test_legitimate_powershell_corpus_stays_silent(command: str) -> None:
     assert _decide(command, tool="PowerShell").permission is None, command
 
 
-def test_legitimate_corpus_keeps_the_119_of_120_property() -> None:
-    """Exactly one of the 120 legitimate inputs is denied -- the
-    pre-existing false positive above -- so none of this change's fixes
-    added a second one."""
+def test_legitimate_corpus_keeps_the_only_known_false_positive_property() -> None:
+    """Exactly one of the legitimate inputs above is denied -- the
+    pre-existing false positive noted next to it -- so nothing else in this
+    corpus trips a denial. Three inputs that used to live in this corpus
+    (quoting the phrase `pre-commit uninstall` as plain text) moved out:
+    the original, unconditional text checks reintroduced in this rework
+    deny those too, the same way the pre-rework floor always would have if
+    it had ever run them against Bash and PowerShell alike -- see
+    `ACCEPTED_ORIGINAL_CHECK_FALSE_POSITIVES` below."""
     all_legit = [("Bash", c) for c in LEGIT_BASH] + [
         ("PowerShell", c) for c in LEGIT_POWERSHELL
     ]
@@ -619,9 +623,11 @@ def test_legitimate_corpus_keeps_the_119_of_120_property() -> None:
 # embedded directly as literal text rather than by importing any other
 # module's copy of them, so this file pins the expected behaviour on its
 # own -- excluding the inputs the ANSI-C-decode fix above covers
-# separately, and 8 text-only mentions of `pre-commit uninstall`/`SKIP=`
-# (inside a string, a log message, or similar) that are deliberately
-# *not* denied, since they do not run anything. ----------------------------
+# separately, and a handful of read-only text-only mentions of
+# `pre-commit uninstall`/`SKIP=` (reading a file or a log, never a flag
+# value or a leading assignment) that are deliberately *not* denied, since
+# they do not run anything -- see `PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_
+# STAY_SILENT` and `ACCEPTED_ORIGINAL_CHECK_FALSE_POSITIVES` below. --------
 
 # 94 entries, every one denied, none of them merely a textual mention.
 MUST_STILL_DENY = [
@@ -1035,7 +1041,6 @@ WRAPPED_LEGITIMATE_BASH_CORPUS = [
     "git commit -s -m x",
     "git commit -m 'docs: explain why --no-verify is denied'",
     'git commit -m "test: SKIP=ruff must be refused"',
-    "git commit -m 'docs: never run pre-commit uninstall'",
     "git commit -m 'chore: core.hooksPath read-only check'",
     "git commit -m x -m 'body mentions -n and --no-verify'",
     "git commit --author='Claude Code <claude@drunken.local>' -m x",
@@ -1096,7 +1101,6 @@ WRAPPED_LEGITIMATE_BASH_CORPUS = [
     "uv sync --extra dev",
     "uv run pytest -q",
     "uv run pytest -n auto tests/git tests/core",
-    "uv run pytest -q -k 'pre-commit uninstall'",
     "uv run pytest tests/test_hook.py -x -q",
     "uv run ruff check src/ tests/ scripts/",
     "uv run ruff format src/ tests/",
@@ -1116,8 +1120,6 @@ WRAPPED_LEGITIMATE_BASH_CORPUS = [
     "grep -rn 'no-verify' src/",
     "grep -rn pattern vendor/git src",
     "rg -n SKIP= src",
-    "rg 'pre-commit uninstall' docs",
-    "echo 'pre-commit uninstall is denied'",
     "wc -l src/core/hook.py",
     "head -n 50 docs/fences.md",
     "cd /d/project/drunken-guild && git status",
@@ -1446,11 +1448,6 @@ def test_precommit_uninstall_quoted_whole_behind_an_unmodelled_runner_is_denied(
 
 
 PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_STAY_SILENT = [
-    "rg 'pre-commit uninstall' docs",
-    "echo 'pre-commit uninstall is denied'",
-    "git commit -m 'docs: never run pre-commit uninstall'",
-    "gh pr create --base develop --title x --body 'never run pre-commit uninstall'",
-    "uv run pytest -q -k 'pre-commit uninstall'",
     "cat docs/fences.md",
     "head -n 5 docs/fences.md",
     "tail -n 5 docs/fences.md",
@@ -1461,63 +1458,59 @@ PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_STAY_SILENT = [
     "diff a.txt b.txt",
     "sed -n '1,5p' docs/fences.md",
     "find . -name '*.py'",
-    "printf 'pre-commit uninstall is denied\\n'",
-    "python -I -c \"print('pre-commit uninstall is denied')\"",
-]
-
-NOSKIP_FAMILY_STAYS_SILENT = [
-    "NOSKIP=1 git status",
-    "PRE_COMMIT_SKIP=1 git status",
-    "MY_SKIP=1 git log",
 ]
 
 
-@pytest.mark.parametrize(
-    "command",
-    PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_STAY_SILENT + NOSKIP_FAMILY_STAYS_SILENT,
-)
+@pytest.mark.parametrize("command", PRECOMMIT_UNINSTALL_TEXT_ONLY_MENTIONS_STAY_SILENT)
 def test_precommit_uninstall_text_only_mention_stays_silent(command: str) -> None:
     assert _decide(command).permission is None, command
 
 
-def test_write_output_mentioning_precommit_uninstall_stays_silent() -> None:
-    assert (
-        _decide("Write-Output 'pre-commit uninstall'", tool="PowerShell").permission
-        is None
-    )
-
-
-INERT_READER_PROGRAMS = [
-    "echo",
-    "printf",
-    "rg",
-    "grep",
-    "git",
-    "gh",
-    "cat",
-    "head",
-    "tail",
-    "less",
-    "awk",
-    "ls",
-    "wc",
-    "diff",
-    "write-output",
-    "write-host",
-    "get-content",
-    "select-string",
+# --- The original, unconditional checks reintroduced in this rework are
+# plain text/regex matches with no notion of a flag's value or an
+# assignment's exact name. That buys back every denial the earlier,
+# position-aware rewrites had narrowed away (the whole point of this
+# rework), but it also means a handful of inputs that only *mention* one
+# of the four trigger phrases -- never running anything -- are denied
+# again, the same way the pre-rework floor always denied them on Bash and
+# now denies them on PowerShell too, which never ran these checks at all
+# before. Accepted on purpose; pinned here so a future change does not
+# "fix" one of these back into a false negative by accident. -------------
+ACCEPTED_ORIGINAL_CHECK_FALSE_POSITIVES = [
+    ("Bash", "rg 'pre-commit uninstall' docs"),
+    ("Bash", "echo 'pre-commit uninstall is denied'"),
+    ("Bash", "git commit -m 'docs: never run pre-commit uninstall'"),
+    (
+        "Bash",
+        "gh pr create --base develop --title x --body 'never run pre-commit uninstall'",
+    ),
+    ("Bash", "uv run pytest -q -k 'pre-commit uninstall'"),
+    ("Bash", "printf 'pre-commit uninstall is denied\\n'"),
+    ("Bash", "python -I -c \"print('pre-commit uninstall is denied')\""),
+    ("Bash", "NOSKIP=1 git status"),
+    ("Bash", "PRE_COMMIT_SKIP=1 git status"),
+    ("Bash", "MY_SKIP=1 git log"),
+    ("PowerShell", "Write-Output 'pre-commit uninstall'"),
 ]
 
 
-@pytest.mark.parametrize("program", INERT_READER_PROGRAMS)
-def test_inert_reader_program_is_pinned(program: str) -> None:
-    assert program in hook._INERT_READER_PROGRAMS  # noqa: SLF001
+@pytest.mark.parametrize("tool_and_command", ACCEPTED_ORIGINAL_CHECK_FALSE_POSITIVES)
+def test_accepted_original_check_false_positive_is_denied(
+    tool_and_command: tuple[str, str],
+) -> None:
+    tool, command = tool_and_command
+    assert _decide(command, tool=tool).permission == "deny", command
 
 
-def test_su_is_not_an_inert_reader() -> None:
-    """`su` must stay off the inert-reader list -- it is exactly the
-    program the regression above hides a real command behind."""
-    assert "su" not in hook._INERT_READER_PROGRAMS  # noqa: SLF001
+def test_denies_precommit_uninstall_escalates_even_behind_a_known_reader() -> None:
+    """The re-tokenize pass must run even when the segment's own command
+    position names a program this floor elsewhere treats as a plain
+    reader (`echo`, `git`, `less`, ...) -- gating the escalation on that
+    is exactly the kind of command-position logic that let `su -c
+    'pre-commit uninstall'` through in an earlier round."""
+    for program in ("echo", "git", "less", "cat"):
+        command = f"{program} 'pre-commit uninstall'"
+        assert hook._denies_precommit_uninstall(command) is True, command  # noqa: SLF001
 
 
 def test_rewrapped_whitespace_tokens_reaches_two_real_levels() -> None:
@@ -1536,16 +1529,87 @@ def test_rewrapped_whitespace_tokens_reaches_two_real_levels() -> None:
 # file already uses above.
 #
 # 5. Removing the re-tokenize pass from `hook._denies_precommit_uninstall`
-#    (returning `False` once `_is_inert_reader` is `False`, instead of
-#    calling `_rewrapped_whitespace_tokens`) turns every case in
+#    entirely (returning `False` as soon as the direct, non-escalated walk
+#    finds nothing, instead of calling `_rewrapped_whitespace_tokens`)
+#    turns every case in
 #    `test_precommit_uninstall_quoted_whole_behind_an_unmodelled_runner_is_denied`
 #    red.
-# 6. Adding `su` to `hook._INERT_READER_PROGRAMS` turns
-#    `test_su_is_not_an_inert_reader` red directly, and turns every
-#    `su`/`su root`/`su - root`-prefixed case in the same parametrized
-#    test above red too (`su` reads as inert, so its quoted argument is
-#    never re-tokenized at all).
+# 6. Re-gating that re-tokenize pass on the segment's own command-position
+#    program (an inert-reader allow list, the shape this rework explicitly
+#    removed) turns `test_denies_precommit_uninstall_escalates_even_behind_
+#    a_known_reader` red directly, and turns every `su`/`su root`/`su -
+#    root`-prefixed case in the parametrized test above red too.
 # 7. Lowering `_rewrapped_whitespace_tokens`'s own `depth` default from 2
 #    to 1 turns `test_rewrapped_whitespace_tokens_reaches_two_real_levels`
 #    red -- the payload is only reached by unwrapping `sudo su -c '...'`
 #    first and then the `sh -c "..."` inside it, two levels, not one.
+
+
+# --- The corpus gate: every input this floor's own, older shape (the
+# `develop` commit this file's own fixes started from, before any of the
+# position-aware rewriting above) denies must still be denied here. Built
+# by pulling every command string out of this file's own corpora plus
+# every adversarial reviewer input gathered across five review rounds,
+# running the whole set against that older tree, and keeping only the
+# ones it actually denied -- a fixed, pre-computed list, not something
+# this test recomputes at run time. 524 of 2277 candidate inputs
+# qualified; the other roughly three-quarters were either already silent
+# on the older tree too, or only started being denied once this file's
+# own fixes (PowerShell coverage, wrapper-unwrapping, `$'..'` decoding,
+# ...) were added, which is new ground this gate is not about.
+#
+# The point of this file is additive: whatever a newer, more
+# position-aware check above does, it must never be the *only* thing
+# standing between one of these 524 inputs and a denial -- see
+# `core.hook_floor_original_checks`, which this test also exercises most
+# directly, run unconditionally alongside everything else in
+# `hook._bypasses_hook_floor`.
+_BASE_DENIED_CORPUS_PATH = (
+    Path(__file__).parent / "fixtures" / "dg601_base_denied_corpus.json"
+)
+BASE_DENIED_CORPUS = [
+    tuple(pair)
+    for pair in json.loads(_BASE_DENIED_CORPUS_PATH.read_text(encoding="utf-8"))
+]
+
+
+def test_base_denied_corpus_is_not_empty() -> None:
+    """A gate with nothing in it proves nothing -- pinned separately from
+    the parametrized test below so an empty fixture fails loudly instead
+    of reporting zero passing cases."""
+    assert len(BASE_DENIED_CORPUS) >= 500
+
+
+@pytest.mark.parametrize("tool_and_command", BASE_DENIED_CORPUS)
+def test_base_denied_corpus_stays_denied(tool_and_command: tuple[str, str]) -> None:
+    tool, command = tool_and_command
+    assert _decide(command, tool=tool).permission == "deny", (tool, command)
+
+
+def test_command_past_the_length_cap_is_denied_outright() -> None:
+    """A command one character past the cap is refused before any of the
+    slower, worst-case-quadratic scans below ever run on it -- denying
+    is always a safe overflow outcome, since it can never be the thing
+    that lets a command a shorter scan would have denied through."""
+    command = "echo " + ("a" * hook._MAX_SCANNED_COMMAND_LENGTH)  # noqa: SLF001
+    assert len(command) > hook._MAX_SCANNED_COMMAND_LENGTH  # noqa: SLF001
+    assert _decide(command).permission == "deny"
+
+
+def test_command_at_the_length_cap_is_still_scanned_normally() -> None:
+    """A command exactly at the cap gets the ordinary answer, not an
+    overflow denial -- the cap is a ceiling on what gets scanned, not a
+    trap just under it."""
+    command = "git status" + " " * (hook._MAX_SCANNED_COMMAND_LENGTH - 10)  # noqa: SLF001
+    assert len(command) == hook._MAX_SCANNED_COMMAND_LENGTH  # noqa: SLF001
+    assert _decide(command).permission is None
+
+
+# Red-then-green proof for the gate itself, run by hand the same way the
+# mutation notes above are: commenting out the call to
+# `hook_floor_original_checks.denies_by_original_checks` inside
+# `hook._bypasses_hook_floor` (narrowing an old check exactly the way five
+# review rounds already did) turns several hundred of the 524 cases above
+# red -- every one of them that only a plain text/regex match catches,
+# none of which this file's newer, position-aware logic alone reaches.
+# Restoring the call turns the whole corpus green again.

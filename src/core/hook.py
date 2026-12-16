@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
-from . import hook_fences
+from . import hook_fences, hook_floor_original_checks
 from . import permission_rules as pr
 from .exclude import GitCommandError, run_git
 
@@ -120,6 +120,37 @@ HOOK_FLOOR_BYPASS = (
     "pre-commit uninstall, or removing/editing .git/hooks). Nothing overrides "
     "this one — raise it with the Boss directly if it genuinely needs to happen."
 )
+
+#: The largest Bash/PowerShell command text this floor scans in full.
+#: Measured, not guessed: a 64 KiB command built from many short segments
+#: or one long one still completes in a couple of seconds; several of this
+#: file's worst-case shapes pass 1 MiB well past a minute, some past
+#: three. A command longer than this is denied outright instead
+#: (:data:`COMMAND_TOO_LONG`) -- never scanned, so it can never slip past
+#: a check this floor would otherwise have run on it.
+_MAX_SCANNED_COMMAND_LENGTH: Final = 65536
+
+COMMAND_TOO_LONG = (
+    "Blocked by the hook floor itself: this command's text is longer than "
+    "the floor scans in full, so it is refused rather than read partially "
+    "or left to a worst-case scan that can take minutes. Split it into "
+    "smaller calls, or write the long part to a file and run a command "
+    "that only names the file."
+)
+
+
+def _exceeds_scan_length_cap(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """Whether *tool_input*'s own command text, for a shell tool, is longer
+    than :data:`_MAX_SCANNED_COMMAND_LENGTH`. Denying on ``True`` here is
+    always a safe overflow outcome: it can never let through a command
+    that a full scan would otherwise have denied, only ever add a denial
+    on a shape every check below would have had to read in full to judge
+    at all."""
+    if tool_name not in hook_fences.SHELL_TOOLS:
+        return False
+    command_text = str(tool_input.get("command", ""))
+    return len(command_text) > _MAX_SCANNED_COMMAND_LENGTH
+
 
 #: Git subcommands whose own `--no-verify` flag skips a hook (DG-465). `-n` is
 #: only a `--no-verify` synonym for `commit`; on `push` it means dry-run, which
@@ -1413,62 +1444,6 @@ def _precommit_subcommand_at(tokens: list[str], i: int) -> Optional[str]:
     return None
 
 
-#: Programs this floor already knows never run their own argument text as a
-#: further command -- they only read it, print it, or search it. Kept
-#: short and explicit on purpose, so a program not on it is read the safer
-#: way, below: a quoted argument that happens to contain whitespace is
-#: re-tokenized and checked too, in case it is really a whole command
-#: line handed to a runner this floor does not otherwise model by name
-#: (``su -c '...'``, ``ssh host '...'``, ``watch '...'``).
-_INERT_READER_PROGRAMS: Final = frozenset(
-    {
-        "echo",
-        "printf",
-        "rg",
-        "grep",
-        "git",
-        "gh",
-        "cat",
-        "head",
-        "tail",
-        "less",
-        "awk",
-        "ls",
-        "wc",
-        "diff",
-        "write-output",
-        "write-host",
-        "get-content",
-        "select-string",
-    }
-)
-
-
-def _is_inert_reader(tokens: list[str]) -> bool:
-    """Whether *tokens*' own command position names a program on
-    :data:`_INERT_READER_PROGRAMS`, ``sed -n``, ``find`` without
-    ``-exec``/``-execdir``, ``uv run pytest``, or ``python``/``py`` run
-    with ``-I -c`` on a plain ``print(...)`` -- every shape this floor
-    already runs elsewhere and knows only reads or prints its argument,
-    never executes it as a further command."""
-    if not tokens:
-        return False
-    program = _program_basename(tokens[0])
-    if program in _INERT_READER_PROGRAMS:
-        return True
-    if program == "sed" and "-n" in tokens[1:]:
-        return True
-    if program == "find" and not any(t in ("-exec", "-execdir") for t in tokens[1:]):
-        return True
-    if program == "uv" and tokens[1:3] == ["run", "pytest"]:
-        return True
-    if program in ("python", "python3", "py") and "-I" in tokens and "-c" in tokens:
-        idx = tokens.index("-c")
-        if idx + 1 < len(tokens) and tokens[idx + 1].startswith("print("):
-            return True
-    return False
-
-
 def _rewrapped_whitespace_tokens(
     tokens: list[str], powershell: bool, depth: int = 2
 ) -> list[str]:
@@ -1528,20 +1503,18 @@ def _denies_precommit_uninstall(segment: str, powershell: bool = False) -> bool:
     floor does not unwrap by name (``su -c 'pre-commit uninstall'``,
     ``ssh host 'pre-commit uninstall'``, ``watch 'pre-commit
     uninstall'``) -- one argument to the outer line's own tokenizer,
-    never matching any of the spellings above on its own. Read fail-
-    closed instead of trusting that no such runner is in play: once the
-    command-position program is not one already known to only read its
-    own argument rather than run it (:func:`_is_inert_reader`), every
-    argument containing whitespace is tokenized again
-    (:func:`_rewrapped_whitespace_tokens`) and checked the same way.
+    never matching any of the spellings above on its own. Read
+    unconditionally rather than gated on which program sits in command
+    position (a gate like that is itself a way for an unmodelled runner
+    to slip past): every argument containing whitespace is tokenized
+    again (:func:`_rewrapped_whitespace_tokens`) and checked the same
+    way, regardless of what the segment's own command position names.
     """
     tokens = _tokenize_shell_words(segment, powershell)
     if any(
         _precommit_subcommand_at(tokens, i) == "uninstall" for i in range(len(tokens))
     ):
         return True
-    if _is_inert_reader(tokens):
-        return False
     extra = _rewrapped_whitespace_tokens(tokens, powershell)
     return any(
         _precommit_subcommand_at(extra, i) == "uninstall" for i in range(len(extra))
@@ -2257,6 +2230,14 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
     such a command as the ceiling let them unwrap, and a partial read that
     found nothing denying is not the same thing as a command that denies
     nothing.
+
+    :mod:`core.hook_floor_original_checks` runs first and unconditionally,
+    on the same command text, for Bash and PowerShell alike. Its four
+    checks are plain text/regex matches, with no notion of which program is
+    "in command position" and no allow-listed reader to trust -- so no
+    wrapper this file's own, more position-aware logic does not model can
+    make them miss anything they used to catch. Everything from here down
+    only ever adds a denial on top of that; it never removes one.
     """
     if tool_name in hook_fences.SHELL_TOOLS:
         powershell = tool_name == "PowerShell"
@@ -2266,6 +2247,8 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
         # DG-598: heredoc text (a commit message, a PR body, a file being
         # written) is data, not a command; a heredoc fed to a shell is kept.
         command = hook_fences.without_heredoc_bodies(raw, powershell=powershell)
+        if hook_floor_original_checks.denies_by_original_checks(command):
+            return True
         if hook_fences.unwrap_budget_exceeded(command, powershell):
             return True
         if _bypasses_hook_floor_via_wrappers(
@@ -2274,18 +2257,25 @@ def _bypasses_hook_floor(tool_name: str, tool_input: dict[str, Any], cwd: str) -
             return True
         if _command_names_hooks_dir_as_target(command):
             return True
-        if not powershell:
-            decoded_raw = hook_fences.decode_ansi_c_quotes(raw)
-            if decoded_raw != raw:
-                decoded = hook_fences.without_heredoc_bodies(
-                    decoded_raw, powershell=False
-                )
-                if decoded != command and _command_names_hooks_dir_as_target(decoded):
-                    return True
-        return False
+        return _bypasses_hook_floor_via_ansi_c_decode(raw, command, powershell)
     if pr.canonical_tool(tool_name) == pr.EDIT_TOOL_CANONICAL:
         return _bypasses_hook_floor_edit(tool_input, cwd)
     return False
+
+
+def _bypasses_hook_floor_via_ansi_c_decode(
+    raw: str, command: str, powershell: bool
+) -> bool:
+    """Whether decoding *raw*'s own ANSI-C ``$'...'`` quoting (bash only --
+    PowerShell gives ``$'`` no special meaning) reveals a hooks-dir target
+    that the already-decoded *command* did not already carry literally."""
+    if powershell:
+        return False
+    decoded_raw = hook_fences.decode_ansi_c_quotes(raw)
+    if decoded_raw == raw:
+        return False
+    decoded = hook_fences.without_heredoc_bodies(decoded_raw, powershell=False)
+    return decoded != command and _command_names_hooks_dir_as_target(decoded)
 
 
 def _edits_guild_file(tool_name: str, tool_input: dict[str, Any], cwd: str) -> bool:
@@ -2348,6 +2338,14 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # permission.
     cwd = str(payload.get("cwd") or "")
 
+    # 0. A command past this length is refused outright rather than scanned
+    # (see :func:`_exceeds_scan_length_cap`): several of the checks below
+    # are worst-case quadratic in the length of the text they read, so a
+    # long enough command turns "scan it" into "hang the tool call for
+    # tens of seconds" well before it turns into a wrong answer.
+    if _exceeds_scan_length_cap(tool_name, tool_input):
+        return Decision("deny", COMMAND_TOO_LONG)
+
     # 1. Deny, before anything else and regardless of mode. The built-in
     # secret floor first (DG-577): it is not read from `rules`, so no project
     # settings file -- present, absent or permissive -- can remove it.
@@ -2376,16 +2374,31 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
 
     # 5. DG-588: fences on what a shell command does -- an agent merging or
     # pushing to a protected branch, and Python fed its program on stdin.
-    if tool_name in hook_fences.SHELL_TOOLS:
-        command = str(tool_input.get("command", ""))
-        if hook_fences.merges_or_pushes_protected(command, tool_name == "PowerShell"):
-            return Decision("deny", AGENT_MERGE)
-        if hook_fences.feeds_interpreter_stdin(command, tool_name == "PowerShell"):
-            return Decision("deny", STDIN_INTERPRETER)
+    merge_push_or_stdin_reason = _merge_push_or_stdin_reason(tool_name, tool_input)
+    if merge_push_or_stdin_reason is not None:
+        return Decision("deny", merge_push_or_stdin_reason)
 
     # 6. Everything else is the harness's own business. Silence, not `allow`:
     # the hook has a floor to enforce and no authority to widen anything.
     return Decision(None)
+
+
+def _merge_push_or_stdin_reason(
+    tool_name: str, tool_input: dict[str, Any]
+) -> Optional[str]:
+    """The two shell-command fences beyond the hook-bypass one: merging a
+    pull request or pushing to a protected branch, and Python fed its
+    program on stdin. ``None`` when *tool_name* is not a shell tool or
+    neither fence fires."""
+    if tool_name not in hook_fences.SHELL_TOOLS:
+        return None
+    command = str(tool_input.get("command", ""))
+    powershell = tool_name == "PowerShell"
+    if hook_fences.merges_or_pushes_protected(command, powershell):
+        return AGENT_MERGE
+    if hook_fences.feeds_interpreter_stdin(command, powershell):
+        return STDIN_INTERPRETER
+    return None
 
 
 def render(decision: Decision) -> str:

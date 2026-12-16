@@ -125,9 +125,8 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   `Set-Item env:`/`New-Item -Path Env:`/`[Environment]::
   SetEnvironmentVariable`, `$env:` read inside a `powershell -Command` argument rather than at the
   top level, `Set-Alias`/`& (gcm git)`; command substitution, a bare shell variable
-  (`$a`), brace expansion, `$"..."` locale quoting; a 200 KB command (~2.3 s) or a 1 MB one (over
-  30 s, now slower than before this round, in both old and new) running past a length cap that does
-  not exist yet; `include.path`/`HOME`/`XDG_CONFIG_HOME`/`GIT_CONFIG_SYSTEM` indirection, `python -c
+  (`$a`), brace expansion, `$"..."` locale quoting; a length cap now exists (round 6 below) --
+  `include.path`/`HOME`/`XDG_CONFIG_HOME`/`GIT_CONFIG_SYSTEM` indirection, `python -c
   "import subprocess; ..."`, `cmd /c set SKIP=...`, and `make commit SKIP=ruff`. `iex`/
   `Invoke-Expression` and `Start-Process` (read, written up as fixed, below) are no longer on this
   list.
@@ -248,6 +247,31 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   rather than stopping at the first word it does not recognise. No cheap fix found without
   restructuring how many fence functions each re-tokenize the same segment; tracked in the
   length-cap ticket (DG-607) rather than fixed here.
+- **DG-601, round 6 (2026-12-16): five review rounds in a row ended the same way -- a rewrite
+  that made one of the four checks (`--no-verify`, `core.hooksPath`, `SKIP=`, `pre-commit
+  uninstall`) more precise bought some unmodelled wrapper a way to make it miss what it used to
+  catch.** Rather than a sixth rewrite, the plain checks this file ran for those four shapes
+  before any of that rewriting began are now kept as they were, in
+  `core.hook_floor_original_checks`, and run unconditionally on the command text for `Bash` and
+  `PowerShell` alike, in addition to -- never instead of -- everything the rounds above already
+  fixed: the final decision denies if either side does. The inert-reader allow list and the
+  command-position gate it placed around `pre-commit uninstall`'s own re-tokenize pass are
+  dropped, now that the plain check beside it can no longer be the only thing standing between a
+  bypass and a denial. A corpus gate test pins 524 inputs -- pulled from this file's own
+  parametrized cases and every adversarial reviewer input gathered across the five rounds above,
+  kept only where the pre-DG-601 baseline actually denies them -- as still denied by this head;
+  demonstrated failing first (temporarily skipping the reintroduced check) and then passing.
+  Bringing the plain checks back for real also brings back several of their own old false
+  positives, on purpose (a text-only mention of `pre-commit uninstall`, or a leading `NOSKIP=`/
+  `PRE_COMMIT_SKIP=`/`MY_SKIP=` assignment whose name merely *contains* `skip=`): accepted and
+  pinned rather than fixed, including the new ones `PowerShell`'s own `Write-Output` now gets for
+  the first time, since these checks never ran against it before. A length cap now exists
+  (`_MAX_SCANNED_COMMAND_LENGTH`, 64 KiB): a command past it is denied outright before any of the
+  slower, worst-case-quadratic scans run on it at all, rather than left to the length-dependent
+  slowdown DG-607 measured. Against the pre-DG-601 baseline at 1 MiB, this head is now faster, not
+  slower, for every shape measured (instant denial instead of 8-150 s); at 64 KiB, under the cap,
+  this head still runs the full scan at roughly the same 2-5x-slower rate round 5 measured and did
+  not change. All fixed and tested (`tests/test_dg601_adversarial_review.py`).
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
