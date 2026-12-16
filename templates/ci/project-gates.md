@@ -11,6 +11,7 @@ copies to enforce the workflow's gates on every pull request (DG-569):
 | `secrets` | gitleaks finds a secret in the history |
 | `audit` | `pip-audit --strict` finds a known vulnerability in the locked dependencies |
 | `sast` | bandit finds a medium-or-higher issue |
+| `gate` | any of the six above failed or was cancelled |
 
 It is written for a Python project managed with uv. Another stack keeps the six job names and swaps
 the commands (for PHP, for example: `phpcs`, `phpstan`, `phpunit --coverage-clover`, `composer
@@ -33,13 +34,78 @@ Copying is a pull request the project's owner reviews and merges; the template i
 
 ## Settings only the owner can make
 
-These are repository settings, not files, so no pull request can make them:
+These are repository settings, not files, so no pull request can make them. **Agents never change
+repository settings** — rulesets, branch protection and `CODEOWNERS` enforcement are the owner's
+to run, by hand or by pasting the `gh api` calls below into their own shell.
 
-- **Required checks:** a ruleset on the integration branch (and `main`) requiring `lint`, `types`,
-  `test`, `secrets`, `audit` and `sast`, so a pull request that fails one cannot be merged.
+- **Required checks: require `gate`, never the six job names.** A ruleset cannot require `lint`,
+  `types`, `test`, `secrets`, `audit` or `sast` directly and also tolerate a matrix job appearing
+  later: a matrix job's *skipped* check reports under the literal, unresolved name
+  `<job> (${{ matrix.<key> }})`, a string no ruleset can ever match, so a required check spelled
+  that way would wait forever with no bypass actor able to clear it. `gate` (see
+  `project-gates.yml`) always runs and fails exactly when something it needs failed or was
+  cancelled; require only `gate`.
 - **Owner review of workflow changes:** a `CODEOWNERS` line `/.github/workflows/ @<owner>` with
   "Require review from Code Owners" on in the same ruleset, so a change that weakens a gate needs
   the owner's approval.
+
+### Setting up the ruleset — the owner runs this, once per branch
+
+The flow below is `gh api -X PUT` against an existing ruleset's id. Finding that id, and the first
+creation of a ruleset if the branch has none yet, both go through `gh api repos/<owner>/<repo>/rulesets`
+(`GET` to list, `POST` to create) — see GitHub's REST documentation for `rules` for the full shape;
+what follows is the part specific to this template.
+
+1. List the repository's rulesets and find the id for the branch being edited:
+
+   ```bash
+   gh api repos/<owner>/<repo>/rulesets --jq '.[] | {id, name, target}'
+   ```
+
+2. Write the body to a file — never pipe a literal into `gh api`, so the JSON can be reviewed
+   before it is sent. `main` allows a merge commit only; `develop` allows a merge commit or a
+   squash; both require a pull request and require `gate`:
+
+   `main-ruleset.json`:
+   ```json
+   {
+     "name": "main",
+     "target": "branch",
+     "enforcement": "active",
+     "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+     "rules": [
+       {
+         "type": "pull_request",
+         "parameters": {
+           "allowed_merge_methods": ["merge"],
+           "required_approving_review_count": 1
+         }
+       },
+       {
+         "type": "required_status_checks",
+         "parameters": {
+           "required_status_checks": [{ "context": "gate" }],
+           "strict_required_status_checks_policy": true
+         }
+       }
+     ]
+   }
+   ```
+
+   `develop-ruleset.json`: identical, with `"ref_name"` pointing at `refs/heads/develop` and
+   `"allowed_merge_methods": ["merge", "squash"]`.
+
+3. Apply it to the ruleset id found in step 1:
+
+   ```bash
+   gh api -X PUT repos/<owner>/<repo>/rulesets/<id> --input main-ruleset.json
+   gh api -X PUT repos/<owner>/<repo>/rulesets/<id> --input develop-ruleset.json
+   ```
+
+   Placeholders: `<owner>` and `<repo>` are the GitHub owner and repository name; `<id>` is the
+   numeric ruleset id from step 1, one per branch. Add the Code Owners review requirement from the
+   previous section only once a `CODEOWNERS` file exists in the repository — turning it on with no
+   `CODEOWNERS` file blocks every merge.
 
 ## Cost
 

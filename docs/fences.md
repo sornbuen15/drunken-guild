@@ -22,6 +22,30 @@ may do; silence from a fence is not permission.
 | English only | Thai appears in this repository only as runtime match data and its tests | `tests/test_repo_fences.py` (DG-588) | add the file to the allow list with its reason, in review |
 | Handoff note | `SESSION_CHECKPOINT.md` stays out of git | `.gitignore`, `tests/test_repo_fences.py` (DG-588) | none needed: it is local state |
 | Secrets in commits | no credential enters a commit | CI secret scan (gitleaks), full history | the Boss rotates the secret |
+| Ticket ids in new code | a line a pull request ADDS in `src/`, `tests/`, `scripts/`, `templates/` or `.github/` never cites a ticket or requirement id; existing references stay (a ratchet) | CI, `scripts/check_ticket_refs.py` | mark the line `ticket-ref-ok: <reason>` when it genuinely must hold the id, with a real reason |
+| Local gates in CI | every hook `.pre-commit-config.yaml` installs locally also runs on every push and pull request, not only on a machine that has it installed | CI, `pre-commit run --all-files` in the `security` job | fix the violation; a hook that cannot run in CI is named below instead |
+
+## Ticket ids and local gates in CI
+
+A comment, docstring or test description should say what the code does and why; a tracker
+reference names a record a reader may not even be able to open, and tells them nothing on its
+own. `scripts/check_ticket_refs.py` reads only the lines a pull request's diff ADDS, inside
+`src/`, `tests/`, `scripts/`, `templates/` and `.github/` — docs, skills and agents are prose
+written for a different kind of reading, and stay out of scope. The ids already in this repository
+stay (a ratchet); only a newly added one fails the build, and a line that genuinely must hold one
+on purpose carries `ticket-ref-ok: <reason>`, with a real reason.
+
+CI used to check only what the workflow spelled out by hand; the hooks `.pre-commit-config.yaml`
+installs locally never ran there at all, so a clone that never ran the installer, or a commit made
+with a hook skipped, could reach `develop` with none of them having run anywhere. The `security`
+job now also runs `pre-commit run --all-files`, covering every local hook in CI too, including the
+ones that only matter on a contributor's own machine.
+
+**What a text fence cannot see:** both of the above, like every other check in this file that reads
+a diff or a tree, read the text a change leaves behind — never a script, a shell alias, or a
+one-liner that calls `git` to produce that text in the first place. A `Makefile` target, a `git`
+alias, or a wrapper script run on someone's behalf is invisible to all of them; only an actual run
+of the hooks, or GitHub's own branch protection, catches what the diff itself never shows.
 
 ## False denials
 
