@@ -38,6 +38,13 @@ from typing import Any, Final, Optional, Sequence
 #: first; the search tools use the second; notebooks the third.
 PATH_KEYS: Final = ("file_path", "path", "notebook_path")
 
+#: Tools whose ``command``/``tool_input`` key holds a shell command line this
+#: module's command-matching machinery reads -- ``Bash`` and ``PowerShell``.
+#: A call through either carries the same risk, so both need the same checks;
+#: one shared list means a new shell tool is added here once, not separately
+#: in each of this module, :mod:`core.hook` and :mod:`core.hook_fences`.
+SHELL_TOOLS: Final = frozenset({"Bash", "PowerShell"})
+
 #: Every built-in tool that can change a file, and the single name they are
 #: all matched under.
 #:
@@ -547,16 +554,29 @@ def builtin_deny_rules(project_dir: Optional[str] = None) -> list[Rule]:
 #: Shells whose `-c` argument is a whole command line run in their place.
 _SHELL_C_PROGRAMS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 
+#: A short-flag cluster ending in `c`, bounded to 3 characters after the
+#: dash: `-c` itself, or a bundled login/interactive/etc. form like `-lc`,
+#: `-xc`, `-ilc` -- a shell reads `bash -lc "..."` the same as `bash -c
+#: "..."`, so this has to match the bundled form too, not only the bare
+#: token `-c`. The length cap keeps this from reading an unrelated long-ish
+#: cluster that merely happens to end in `c` (`-exec`, 4 letters past the
+#: dash) as if it took a value the way `-c` does.
+_SHELL_C_CLUSTER: Final = re.compile(r"^-[A-Za-z]{0,2}c$")
+
 #: Ceiling on unwrap steps, so a pathological command cannot stall the hook.
 _MAX_UNWRAP_STEPS: Final = 32
 
 
 #: Programs that run the rest of their line as the command, after their own
 #: options: `env op read ...` is `op read ...`. Re-review of PR #252.
-_PREFIX_PROGRAMS: Final = frozenset({"env", "exec", "command", "nohup"})
+_PREFIX_PROGRAMS: Final = frozenset(
+    {"env", "exec", "command", "nohup", "sudo", "time", "nice", "builtin"}
+)
 
-#: `env` options that consume the next token as their value.
-_ENV_OPTIONS_WITH_VALUE: Final = frozenset({"-u", "--unset", "-C", "--chdir", "-S"})
+#: `env` options that consume the next token as their value. Public: shared
+#: with :mod:`core.hook_fences`' own prefix walker, so `env -u FOO SKIP=ruff
+#: git commit` does not read `FOO` as the command name there either.
+ENV_OPTIONS_WITH_VALUE: Final = frozenset({"-u", "--unset", "-C", "--chdir", "-S"})
 
 _ASSIGNMENT: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -577,7 +597,7 @@ def _strip_prefixes(tokens: list[str]) -> list[str]:
             break
         i += 1
         while i < len(tokens) and tokens[i].startswith("-"):
-            i += 2 if tokens[i] in _ENV_OPTIONS_WITH_VALUE else 1
+            i += 2 if tokens[i] in ENV_OPTIONS_WITH_VALUE else 1
     return tokens[i:]
 
 
@@ -588,8 +608,20 @@ def _inner_commands(tokens: list[str]) -> list[str]:
     ``op run [options] -- <command>``, the text after *every* ``--`` -- a
     quoted option value can itself be ``--``, so the first one is not
     necessarily the separator; for ``sh|bash|... -c '<command>'``, the
-    ``-c`` argument. Split out of :func:`wrapped_commands` to keep that loop
-    under the project's complexity limit.
+    token after *every* ``-c``-shaped cluster, past the program name and
+    short of the last token.
+
+    A real shell only ever runs *one* ``-c`` argument -- ``bash -c 'X' a b``
+    runs ``X`` and hands it ``a``, ``b`` as ``$0``, ``$1``; a later token
+    that happens to look like ``-c`` too is just one of those positional
+    arguments, not a second invocation. But this floor does not try to
+    tell "the one that runs" apart from "a positional argument that looks
+    like one" -- a positional value can itself be the hidden payload
+    (``bash -c 'git push origin main' _ -c y`` is a real push even though
+    the trailing ``-c`` is noise), and the cost of reading one token too
+    many is only an extra string scanned, never a missed one. So every
+    cluster's following token is a candidate, not only the first or the
+    last.
     """
     stripped = _strip_prefixes(tokens)
     found = [shlex.join(stripped)] if stripped and stripped != tokens else []
@@ -602,10 +634,12 @@ def _inner_commands(tokens: list[str]) -> list[str]:
             for i, token in enumerate(stripped)
             if token == "--" and i + 1 < len(stripped)
         )
-    elif program in _SHELL_C_PROGRAMS and "-c" in stripped:
-        index = stripped.index("-c") + 1
-        if index < len(stripped):
-            found.append(stripped[index])
+    elif program in _SHELL_C_PROGRAMS:
+        found.extend(
+            stripped[i + 1]
+            for i in range(1, len(stripped) - 1)
+            if _SHELL_C_CLUSTER.match(stripped[i])
+        )
     return found
 
 
@@ -641,7 +675,7 @@ def is_denied_by_builtin_floor(
     rules = builtin_deny_rules(project_dir)
     if is_denied(tool_name, tool_input, rules):
         return True
-    if canonical_tool(tool_name) != "Bash":
+    if tool_name not in SHELL_TOOLS:
         return False
     return any(
         is_denied("Bash", {"command": inner}, rules)
@@ -650,8 +684,11 @@ def is_denied_by_builtin_floor(
 
 
 def _segments(tool_name: str, tool_input: dict[str, Any]) -> list[dict[str, Any]]:
-    """One pseudo-call per command a Bash invocation will actually run."""
-    if tool_name != "Bash":
+    """One pseudo-call per command a Bash/PowerShell invocation will
+    actually run. ``PowerShell`` reads its command from the same ``command``
+    key ``Bash`` does, and its text is split on the same operators for this
+    purpose -- see :data:`SHELL_TOOLS`."""
+    if tool_name not in SHELL_TOOLS:
         return [tool_input]
     parts = split_command(str(tool_input.get("command", "")))
     if not parts:
@@ -662,10 +699,24 @@ def _segments(tool_name: str, tool_input: dict[str, Any]) -> list[dict[str, Any]
 def is_denied(
     tool_name: str, tool_input: dict[str, Any], rules: Sequence[Rule]
 ) -> bool:
-    """True when *any* part of this call matches *any* deny rule."""
+    """True when *any* part of this call matches *any* deny rule.
+
+    A rule written as ``Bash(op read:*)`` is matched against a ``PowerShell``
+    call too -- both are in :data:`SHELL_TOOLS`, and a deny rule is greedy by
+    design (the module docstring). This only *adds* a match the plain
+    ``tool_name`` comparison alone would have missed; it never removes one,
+    so a rule written specifically for ``PowerShell`` (should one ever
+    exist) still matches exactly as before. ``is_allowed`` is deliberately
+    not changed the same way: widening what an allow rule covers is the one
+    direction this module must never take on its own.
+    """
+    names = {tool_name}
+    if tool_name in SHELL_TOOLS:
+        names.add("Bash")
     return any(
-        rule.matches(tool_name, segment, strict=False)
+        rule.matches(name, segment, strict=False)
         for segment in _segments(tool_name, tool_input)
+        for name in names
         for rule in rules
     )
 
