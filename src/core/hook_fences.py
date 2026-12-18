@@ -830,7 +830,6 @@ _PRINTS_FILES: Final = frozenset(
 )
 #: Endings of a ``.env`` template, which holds no secret.
 _ENV_TEMPLATE_ENDINGS: Final = (".example", ".sample", ".template", ".dist")
-_WRITING_REDIRECT: Final = re.compile(r"^[0-9&]*>")
 
 
 def _is_env_file(word: str) -> bool:
@@ -840,17 +839,17 @@ def _is_env_file(word: str) -> bool:
 
 def _printed_files(words: list[str]) -> list[str]:
     """The arguments *words* gives a program that prints files, without the
-    target of a ``>``. PowerShell also calls ``Get-Content`` mid-expression."""
+    target of a ``>``, with or without spaces around it. PowerShell also calls
+    ``Get-Content`` mid-expression."""
     names = [_program(word) for word in words]
     if names[0] not in _PRINTS_FILES:
         if "get-content" not in names:
             return []
         words = words[names.index("get-content") :]
     return [
-        word
+        word.split(">", 1)[0]
         for previous, word in zip(words, words[1:], strict=False)
-        if not _WRITING_REDIRECT.match(word)
-        and not (_WRITING_REDIRECT.match(previous) and previous.endswith(">"))
+        if not previous.endswith(">")
     ]
 
 
