@@ -128,9 +128,9 @@ gaps below are accepted: no spelling rule is added for them. Measured on 2026-12
 
 | Not denied | Example | What still guards it |
 |---|---|---|
-| A secret file read through a shell or a search | `cat .env`, `Get-Content .env`, `Grep` or `Glob` on `.env` | the harness's own prompt. `Read` and `Edit` on `.env*` are denied |
+| A secret file read another way | `grep KEY .env`, the `Grep` or `Glob` tool on `.env`, a script that opens it, `cat ~/.drunken/secrets.json` | the harness's own prompt, unless the project allows the program; this one allows `cat` and `grep` |
 | A secret command in another form | `op` by its full path, quoted, or with an option first; `op inject`, `op document get` | the harness's own prompt |
-| A settings rule with its flags in another order | `git push origin x --force`, `git push origin +x`, `git reset HEAD~1 --hard`, `git clean -df`, `rm -fr`, `find -delete`, `Remove-Item -Recurse -Force` | the harness's own prompt; GitHub branch protection for a push to a protected branch |
+| A settings rule with its flags in another order | `git push origin x --force`, `git push origin +x`, `git reset HEAD~1 --hard`, `git clean -df`, `rm -fr`, `find -delete`, `Remove-Item -Recurse -Force` | the harness's own prompt, except `find`, which this project allows; GitHub branch protection for a push to a protected branch |
 | A settings rule behind a wrapper | `bash -c 'git push --force'`, `sudo rm -rf x` | the same |
 | A merge by another route | `gh api …/merges`, `timeout 5 gh pr merge 5` | the harness's own prompt; GitHub branch protection |
 | A git config file edited directly | `Edit` on `.git/config` or `~/.gitconfig` | CI runs the local hooks again |
@@ -144,7 +144,7 @@ The Jira fence recognises the status name `Done` only.
 Denied although harmless, and kept so:
 
 - a commit, a search or an `echo` whose text holds `pre-commit uninstall`;
-- `git commit -uno`, `NOSKIP=1 git status`, and reading `hooksPath` out of `.git/config`;
+- `git commit -uno`, `NOSKIP=1 git status`, and a `grep` for `hooksPath` in `.git/config`;
 - reading or editing a template such as `.env.example`.
 
 The harness's own prompt guards nothing in `bypassPermissions` mode, or for a command the project
