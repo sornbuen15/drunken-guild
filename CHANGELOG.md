@@ -30,8 +30,12 @@ while a release is being prepared, and is renamed to the version when it is tagg
 
 ### Security
 - The secret floor is built in: a project's settings cannot remove it.
-- The secret floor refuses a shell command that prints a `.env` file, such as `cat .env`. Templates
-  such as `.env.example` stay readable through the shell.
+- The secret floor refuses the ordinary ways to show a secret, not only `Read`: `cat` or `grep` on a
+  `.env` file, anything that opens `~/.drunken`, a tool's sign-in file or a private key, and commands
+  such as `gh auth token` or `op read`. Use `grep -c` to see whether a key is set. Templates such as
+  `.env.example` stay readable through the shell.
+- Every shell fence now reads the `Monitor` tool and the Claude app's terminal too.
+- `docs/fences.md` says where each kind of secret belongs, 1Password first.
 - The floor reads the `PowerShell` tool and commands inside a wrapper, such as `bash -c`.
 - A quote in a comment or a heredoc no longer hides the lines after it from the floor.
 - `docs/fences.md` lists what the floor does not stop. Read it before relying on the floor.
