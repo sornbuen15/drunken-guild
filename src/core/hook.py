@@ -2451,7 +2451,9 @@ def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # 1. Deny, before anything else and regardless of mode. The built-in
     # secret floor first (DG-577): it is not read from `rules`, so no project
     # settings file -- present, absent or permissive -- can remove it.
-    if pr.is_denied_by_builtin_floor(tool_name, tool_input, cwd):
+    if pr.is_denied_by_builtin_floor(tool_name, tool_input, cwd) or _prints_env_file(
+        tool_name, tool_input
+    ):
         return Decision("deny", DENIED_BY_FLOOR)
     if pr.is_denied(tool_name, tool_input, rules.deny):
         return Decision("deny", DENIED_BY_RULE)
@@ -2484,6 +2486,14 @@ def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # 6. Everything else is the harness's own business. Silence, not `allow`:
     # the hook has a floor to enforce and no authority to widen anything.
     return Decision(None)
+
+
+def _prints_env_file(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """Whether a shell call prints a ``.env`` file, which ``Read`` may not open
+    either."""
+    return tool_name in hook_fences.SHELL_TOOLS and hook_fences.prints_env_file(
+        str(tool_input.get("command", "")), tool_name == "PowerShell"
+    )
 
 
 def _merge_push_or_stdin_reason(

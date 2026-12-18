@@ -9,7 +9,7 @@ may do; silence from a fence is not permission.
 
 | Fence | Rule it carries | Checked by | Exit |
 |---|---|---|---|
-| Secret floor | secrets (`.env*`, `~/.drunken`, age keys, `op read`, `op item get`) are not read or written | `drunken-hook`, built in (DG-577) | the Boss handles the secret |
+| Secret floor | secrets (`.env*`, `~/.drunken`, age keys, `op read`, `op item get`) are not read or written through `Read` or `Edit`; a shell command does not print a `.env` file (`cat`, `Get-Content`, `head` and the like; a template such as `.env.example` is allowed) | `drunken-hook`, built in (DG-577) | the Boss handles the secret |
 | Settings deny | the project's own deny list: force push, hard reset, `git clean -fd`, `rm -rf`, release CI, secret tooling | `drunken-hook` reading `.claude/settings.json` | the Boss runs it |
 | Unreadable call | a call with no command or path is not waved through | `drunken-hook` (DG-321) | resend the call with its command or path |
 | Hook bypass | git hooks are not skipped or disabled, from the `Bash` tool or the `PowerShell` one, typed directly or hidden behind a wrapper | `drunken-hook` (DG-465, widened to `PowerShell` and wrappers by DG-601) | the Boss runs it |

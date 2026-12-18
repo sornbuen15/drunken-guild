@@ -824,6 +824,50 @@ def _python_reads_stdin(
     return segment_has_heredoc or piped
 
 
+#: Programs that print the files they are given.
+_PRINTS_FILES: Final = frozenset(
+    {"cat", "type", "less", "more", "head", "tail", "bat", "get-content", "gc"}
+)
+#: Endings of a ``.env`` template, which holds no secret.
+_ENV_TEMPLATE_ENDINGS: Final = (".example", ".sample", ".template", ".dist")
+_WRITING_REDIRECT: Final = re.compile(r"^[0-9&]*>")
+
+
+def _is_env_file(word: str) -> bool:
+    name = word.lstrip("<").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name.startswith(".env") and not name.endswith(_ENV_TEMPLATE_ENDINGS)
+
+
+def _printed_files(words: list[str]) -> list[str]:
+    """The arguments *words* gives a program that prints files, without the
+    target of a ``>``. PowerShell also calls ``Get-Content`` mid-expression."""
+    names = [_program(word) for word in words]
+    if names[0] not in _PRINTS_FILES:
+        if "get-content" not in names:
+            return []
+        words = words[names.index("get-content") :]
+    return [
+        word
+        for previous, word in zip(words, words[1:], strict=False)
+        if not _WRITING_REDIRECT.match(word)
+        and not (_WRITING_REDIRECT.match(previous) and previous.endswith(">"))
+    ]
+
+
+def prints_env_file(command: str, powershell: bool = False) -> bool:
+    """Whether *command* prints a ``.env`` file: ``cat .env``, ``Get-Content
+    .env``. Only the programs in :data:`_PRINTS_FILES` are read; ``grep``, an
+    editor or a script that opens the file is not."""
+    for _operator, segment, words in _segments(command, powershell):
+        if powershell:
+            # A backslash is a path separator there, not an escape.
+            words = _strip_prefixes(_words(segment.replace("\\", "/")))
+        files = _printed_files(words) if words else []
+        if any(_is_env_file(part) for word in files for part in word.split(",")):
+            return True
+    return False
+
+
 def feeds_interpreter_stdin(command: str, powershell: bool = False) -> bool:
     """Whether *command* starts Python reading its program from stdin:
     ``python -``, a heredoc into ``python``, or a pipe into a bare ``python``."""
