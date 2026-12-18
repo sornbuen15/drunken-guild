@@ -56,7 +56,6 @@ def test_pull_request_reference_records_verified_ci_evidence() -> None:
         "overall=pass",
         "skipped",
         "not_run",
-        "selected local ci is unavailable",
-        "project has not selected local ci, follow its normal pr workflow",
+        "local ci is optional",
     ):
         assert required_detail in rule
