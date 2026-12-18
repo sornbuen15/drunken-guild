@@ -54,6 +54,8 @@ repository, and it cost more than disk:
 
 | `skills/documents/task-answers/` | answered only questions about ongoing technical work, leaving ordinary conversation outside its scope; the owner asked for one general response standard | `skills/documents/clear-responses/SKILL.md` | `f37c8b6`, at its original path |
 | `hub-and-session-monitoring/` — `drunken-hub`, Dashboard/control assets, live-session discovery, session metadata storage, Codex child observation, their documentation and tests | the owner reviewed the shipped product and found that provider-limited observations did not deliver the machine-wide agent, session, subagent, task and ticket visibility needed to justify operating it; task dispatch was secondary and did not make the product valuable | nothing; project resources, workflow, registry, Jira integration and reusable worktree support remain | the parent commit of the retirement change, at the original paths |
+| `scripts/verify_dg517_headings.py`, `scripts/verify_dg522_headings.py` | one-time proofs that two documentation rewrites lost no heading; they compare against a branch point that is long merged, and nothing runs them | nothing; the rewrites are merged | `ecfefa0`, at their original paths |
+| `scripts/promote_permissions.py` | copied every local allow rule into the tracked settings in one go and emptied the local file; nothing runs, tests or documents it, and widening permissions in bulk is the opposite of reviewing each rule | edit `.claude/settings.json` by hand, in review | `ecfefa0`, at its original path |
 
 ## Recovering one
 
