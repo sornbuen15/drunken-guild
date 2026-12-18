@@ -83,8 +83,8 @@ calls.
 | Agent merge | 10 | 6 | pushes to a throwaway or local remote |
 | Python on stdin | 688 | not judged again | — |
 
-Hook bypass went from 2 false denials of 10 to 16 of 24: the plain text checks that returned on
-purpose, so that no wrapper hides a bypass, also read text that only names one.
+Hook bypass went from 2 false denials of 10 to 16 of 24: the wider checks that keep a wrapper from
+hiding a bypass also read text that only names one.
 
 | Route hook | Prompts | With a suggestion | Wrong in a sample of 60 |
 |---|---|---|---|
