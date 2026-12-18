@@ -42,6 +42,11 @@ _SECRET_STORE: Final = re.compile(
 #: ``.env``, ``.env.local``, ``.env*``, ``.envrc``; not ``.environment``.
 _ENV_NAME: Final = re.compile(r"^\.env(?:rc)?(?![a-z0-9])")
 
+#: ``$KEY`` or ``${KEY}``, the shell's own variables and ``$?`` left out.
+_LOADED_VARIABLE: Final = re.compile(
+    r"\$\{?(?!(?:HOME|PWD|OLDPWD|USER|PATH|SHELL)\b)[A-Za-z_]"
+)
+
 #: Endings of a ``.env`` template, which holds no secret.
 _ENV_TEMPLATE_ENDINGS: Final = (".example", ".sample", ".template", ".dist")
 
@@ -305,9 +310,14 @@ def _prints_loaded_variables(command: str, powershell: bool) -> bool:
         if len(words) > 1 and words[0] in ("source", "."):
             loaded = loaded or _is_env_file(words[1])
         elif loaded and words:
-            prints_all = words in (["env"], ["set"], ["export"], ["export", "-p"])
-            echoes_one = words[0] in ("echo", "printf") and "$" in " ".join(words)
-            if prints_all or echoes_one or words[0] in ("printenv", "declare"):
+            prints_all = words in (["env"], ["set"], ["export"], ["declare"])
+            prints_some = words[0] == "printenv" or (
+                words[0] in ("export", "declare") and "-p" in words
+            )
+            echoes_one = words[0] in ("echo", "printf") and any(
+                map(_LOADED_VARIABLE.search, words)
+            )
+            if prints_all or prints_some or echoes_one:
                 return True
     return False
 
