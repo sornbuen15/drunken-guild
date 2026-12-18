@@ -43,10 +43,23 @@ _BASH_OPENINGS: Final = ("$((", "((", "$(", "(", "${", "$'", "'", '"', "`")
 _POWERSHELL_OPENINGS: Final = ("$(", "(", "'", '"')
 
 
+#: How many shells may each read the next one's heredoc before reading stops.
+_MAX_DEPTH: Final = 16
+
+
+class TooDeep(Exception):
+    """Heredocs are nested past :data:`_MAX_DEPTH`, so the innermost text was
+    not read. The caller has to refuse: nothing was found because nothing was
+    looked at."""
+
+
 class _Reader:
     """One pass over a command, collecting the part a shell reads as code."""
 
-    def __init__(self, text: str, powershell: bool) -> None:
+    def __init__(self, text: str, powershell: bool, depth: int = 0) -> None:
+        if depth > _MAX_DEPTH:
+            raise TooDeep
+        self.depth = depth
         self.text = text
         self.powershell = powershell
         self.escape = "`" if powershell else "\\"
@@ -193,7 +206,7 @@ class _Reader:
                 return
             self.heredocs.pop(0)
             if runs:
-                self.out.append(_Reader(body, False).read() + "\n")
+                self.out.append(_Reader(body, False, self.depth + 1).read() + "\n")
 
     def _heredoc_body(self, delimiter: str, strip_tabs: bool) -> str | None:
         """The text up to the line that is *delimiter*, read past; ``None``,
@@ -232,6 +245,8 @@ def other_readings(command: str, *, powershell: bool) -> list[str]:
 
     When a quote or a heredoc is never closed, where the code is cannot be
     known, so the text is also returned with each line standing on its own.
+
+    Raises :class:`TooDeep` when heredocs are nested too deeply to read.
     """
     reader = _Reader(command, powershell)
     found = [reader.read()]

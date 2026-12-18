@@ -2382,6 +2382,20 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     ):
         return decision
 
+    try:
+        return _decide_other_readings(payload, rules, tool_name, tool_input)
+    except shell_text.TooDeep:
+        return Decision("deny", UNWRAP_BUDGET_EXCEEDED)
+
+
+def _decide_other_readings(
+    payload: dict[str, Any],
+    rules: pr.Rules,
+    tool_name: str,
+    tool_input: dict[str, Any],
+) -> Decision:
+    """The first denial among the other ways to read a shell command that the
+    text as typed left undecided, or no decision."""
     powershell = tool_name == "PowerShell"
     pending = [str(tool_input.get("command", ""))]
     read = set(pending)
@@ -2404,7 +2418,7 @@ def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
             if line not in read:
                 read.add(line)
                 pending.append(line)
-    return decision
+    return Decision(None)
 
 
 def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:

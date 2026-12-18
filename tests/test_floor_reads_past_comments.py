@@ -176,3 +176,44 @@ def test_a_long_command_made_of_comments_is_read_well_inside_the_hook_timeout():
     start = time.perf_counter()
     assert _permission(command) == "deny"
     assert time.perf_counter() - start < 20
+
+
+def _nested_heredocs(inner, levels):
+    opening = "\n".join(f"bash <<E{i}" for i in range(levels))
+    closing = "\n".join(f"E{i}" for i in reversed(range(levels)))
+    return f"{opening}\n{inner}\n{closing}"
+
+
+@pytest.mark.parametrize("levels", [40, 340, 2500])
+def test_heredocs_nested_too_deeply_to_read_are_denied(levels):
+    """Running out of stack would make the hook stand aside, and a command at
+    the bottom would run unread."""
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": _nested_heredocs("echo ok", levels)},
+        "cwd": "",
+    }
+    decision = hook.decide(payload, PROJECT_RULES)
+    assert decision.permission == "deny"
+    assert decision.reason == hook.UNWRAP_BUDGET_EXCEEDED
+
+
+def test_heredocs_nested_a_few_levels_are_read():
+    assert _permission(_nested_heredocs("echo ok", 3)) is None
+    assert _permission(_nested_heredocs("# don't\ngit push --force", 3)) == "deny"
+
+
+def test_more_readings_than_the_limit_is_denied(monkeypatch):
+    monkeypatch.setattr(hook, "_MAX_READINGS", 1)
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": "# don't\nbash -c \"# can't\nls\""},
+        "cwd": "",
+    }
+    assert hook.decide(payload, PROJECT_RULES).reason == hook.UNWRAP_BUDGET_EXCEEDED
+
+
+@pytest.mark.parametrize("powershell", [False, True])
+def test_a_hash_inside_a_word_starts_no_comment(powershell):
+    read = shell_text.other_readings("echo a#b 'c' # note", powershell=powershell)
+    assert read == ["echo a#b 'c' "]
