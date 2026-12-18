@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
     stale = out_of_date(built)
     for path in stale:
         if not args.check:
-            path.write_text(built[path], encoding="utf-8", newline="\n")
+            path.write_bytes(built[path].encode("utf-8"))
         verb = "out of date" if args.check else "rebuilt"
         print(f"{verb}: {path.relative_to(repo).as_posix()}")
     if not stale:

@@ -146,7 +146,7 @@ def generate(agents_dir: Path, skills_root: Path, sources_json: Path) -> list[Pa
             )
         content = render_adapter(name, entry, description)
         target = agents_dir / f"{name}.md"
-        target.write_text(content, encoding="utf-8", newline="\n")
+        target.write_bytes(content.encode("utf-8"))
         written.append(target)
     return written
 
