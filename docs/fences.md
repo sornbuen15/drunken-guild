@@ -135,14 +135,15 @@ gaps below are accepted: no spelling rule is added for them. Measured on 2026-12
 | A merge by another route | `gh api …/merges`, `timeout 5 gh pr merge 5` | the harness's own prompt; GitHub branch protection |
 | A git config file edited directly | `Edit` on `.git/config` or `~/.gitconfig` | CI runs the local hooks again |
 | A hooks path not spelled out | `rm .git/hook?/pre-commit`, `unlink`, `find .git/hooks -delete`, a chain of `cd` | CI runs the local hooks again |
-| A hook bypass in an unusual wrapper | `bash -euxc`, `bash -c --`, `env -S`, `fish -c`, `busybox sh -c`, `-EncodedCommand`, `git rebase -x`, `git submodule foreach` | CI runs the local hooks again |
-| A command built while it runs | a variable, an alias, brace expansion, `$"…"`, a command substitution in a heredoc's text, a script or `Makefile` that holds the command | the harness's own prompt; CI; GitHub branch protection |
+| A hook bypass in an unusual wrapper | `bash -euxc`, `bash -c --`, `env -S`, `fish -c`, `busybox sh -c`, `-EncodedCommand`, `git rebase -x`, `git bisect run`, `git submodule foreach`, `python -c` starting `git` | CI runs the local hooks again |
+| `SKIP` or an alias set another way | `Set-Item env:SKIP`, `cmd /c "set SKIP=…"`, `local SKIP=…`, `make commit SKIP=…`, `git config set alias.…` | CI runs the local hooks again |
+| A command built while it runs | a variable, an alias, brace expansion, `$"…"`, a hook bypass or a merge in a command substitution in a heredoc's text, a script or `Makefile` that holds the command | the harness's own prompt; CI; GitHub branch protection |
 
 The Jira fence recognises the status name `Done` only.
 
 Denied although harmless, and kept so:
 
-- a commit, a search or an `echo` whose text names a hook bypass;
+- a commit, a search or an `echo` whose text holds `pre-commit uninstall`;
 - `git commit -uno`, `NOSKIP=1 git status`, and reading `hooksPath` out of `.git/config`;
 - reading or editing a template such as `.env.example`.
 
