@@ -18,11 +18,11 @@ may do; silence from a fence is not permission.
 | Python on stdin | Python does not read its program from stdin (`python -`, a heredoc, a pipe) | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | write the code to a file; the Boss allows stdin |
 | Done needs review | a Jira issue reaches Done only from In Review | `jira_transition_issue` (DG-588) | the Boss moves the issue in Jira |
 | Requirement ids | a requirement id is never removed, renumbered or reused | CI, `scripts/check_requirement_ids.py` (DG-588) | the Boss merges over the failing check |
-| Git names | a branch is `<type>/<KEY->?<kebab>`; a commit subject is `<type>(<scope>): …` and should stay within 72 characters (a warning, not a failure) | CI on pull requests, `scripts/check_git_names.py` (DG-588) | rename the branch or reword the commit |
+| Git names | a branch is `<type>/<KEY->?<kebab>`; a commit subject is `<type>(<scope>): …` and should stay within 72 characters | CI on pull requests, `scripts/check_git_names.py` (DG-588); it warns and does not block | rename the branch or reword the commit, or merge as it is |
 | English only | Thai appears in this repository only as runtime match data and its tests | `tests/test_repo_fences.py` (DG-588) | add the file to the allow list with its reason, in review |
 | Handoff note | `SESSION_CHECKPOINT.md` stays out of git | `.gitignore`, `tests/test_repo_fences.py` (DG-588) | none needed: it is local state |
 | Secrets in commits | no credential enters a commit | CI secret scan (gitleaks), full history | the Boss rotates the secret |
-| Ticket ids in new code | a line a pull request ADDS in `src/`, `tests/`, `scripts/`, `templates/` or `.github/` never cites a ticket or requirement id; existing references stay (a ratchet) | CI, `scripts/check_ticket_refs.py` | mark the line `ticket-ref-ok: <reason>` when it genuinely must hold the id, with a real reason |
+| Ticket ids in new code | a line a pull request ADDS in `src/`, `tests/`, `scripts/`, `templates/` or `.github/` never cites a ticket or requirement id; existing references stay (a ratchet) | CI, `scripts/check_ticket_refs.py`; it warns and does not block | mark the line `ticket-ref-ok: <reason>` when it genuinely must hold the id, with a real reason |
 | Local gates in CI | every hook `.pre-commit-config.yaml` installs locally also runs on every push and pull request, not only on a machine that has it installed | CI, `pre-commit run --all-files` in the `security` job | fix the violation; a hook that cannot run in CI is named below instead |
 
 ## Ticket ids and local gates in CI
@@ -32,8 +32,12 @@ reference names a record a reader may not even be able to open, and tells them n
 own. `scripts/check_ticket_refs.py` reads only the lines a pull request's diff ADDS, inside
 `src/`, `tests/`, `scripts/`, `templates/` and `.github/` — docs, skills and agents are prose
 written for a different kind of reading, and stay out of scope. The ids already in this repository
-stay (a ratchet); only a newly added one fails the build, and a line that genuinely must hold one
+stay (a ratchet); only a newly added one is reported, and a line that genuinely must hold one
 on purpose carries `ticket-ref-ok: <reason>`, with a real reason.
+
+**What blocks and what warns.** The `gate` check blocks on safety and tests. The wording checks
+(documentation drift, ticket ids in new code, branch and commit names) print a warning on the pull
+request and leave it mergeable.
 
 CI used to check only what the workflow spelled out by hand; the hooks `.pre-commit-config.yaml`
 installs locally never ran there at all, so a clone that never ran the installer, or a commit made

@@ -205,6 +205,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
 
+      # The three wording checks (documentation drift, ticket ids in new code,
+      # branch and commit names) warn and never fail the job: a wrong word does
+      # no harm a required check has to stop. Everything else in this job is
+      # safety and blocks. `tests/test_ci_wording_checks_warn.py` holds the two
+      # lists.
+      #
       # DG-238 was a manual sweep of 34 stale references, needed because
       # --workspace stayed advertised in the README for two releases after it
       # was deleted. A sweep has a shelf life; this does not. Deliberately a
@@ -217,7 +223,9 @@ jobs:
       # step order was an accident of ordering, not a decision.
       - name: Documentation drift
         if: always()
-        run: python scripts/check_doc_drift.py
+        run: |
+          python scripts/check_doc_drift.py \
+            || echo "::warning title=Documentation drift::This check found a problem; see the step's log. It does not block."
 
       # DG-588: a requirement id is allocated once. The PRD a change ends with
       # keeps every id the PRD it started from had, struck through if dropped.
@@ -235,7 +243,9 @@ jobs:
         if: always()
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: python scripts/check_ticket_refs.py --base "$BASE" --head "$GITHUB_SHA"
+        run: |
+          python scripts/check_ticket_refs.py --base "$BASE" --head "$GITHUB_SHA" \
+            || echo "::warning title=Ticket ids in new code::This check found a problem; see the step's log. It does not block."
 
       # DG-588: a pull request's branch and its own commit subjects follow
       # git-workflow. Only on pull requests: a merge done on GitHub writes the
@@ -245,7 +255,9 @@ jobs:
         env:
           BRANCH: ${{ github.head_ref }}
           RANGE: ${{ format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) }}
-        run: python scripts/check_git_names.py --branch "$BRANCH" --commits "$RANGE"
+        run: |
+          python scripts/check_git_names.py --branch "$BRANCH" --commits "$RANGE" \
+            || echo "::warning title=Branch and commit names::This check found a problem; see the step's log. It does not block."
 
       # Size is a review signal, not a correctness gate. Improvements belong
       # in the backlog rather than blocking unrelated work.
