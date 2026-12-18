@@ -48,6 +48,8 @@ Jira REST API itself. One scoped token covers one app, and it expires after 1 to
 | `write:jira-work` | create and edit issues, labels, assignee, status and comments |
 | `read:jira-user` | identify the token's account and find people to assign |
 | `read:board-scope:jira-software` | read the board and its backlog |
+| `read:project:jira` | find the project's board, together with the board scope |
+| `read:issue-details:jira` | read the board's backlog, together with the board scope |
 | `write:board-scope:jira-software` | move issues between board and backlog |
 | `read:sprint:jira-software` | find the active sprint |
 | `write:sprint:jira-software` | add an issue to the active sprint |
@@ -60,11 +62,11 @@ Jira REST API itself. One scoped token covers one app, and it expires after 1 to
   prevent it, remove the account's Delete Issues permission in Jira.
 - **Scopes never add permissions.** The account still needs Edit Issues and Assign Issues in the
   project, and an assignee needs Assignable User.
-- **Not yet confirmed with a live scoped token.** This list comes from the endpoints the server calls
-  and Atlassian's scope descriptions
-  ([Jira](https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/),
-  [Jira Software](https://developer.atlassian.com/cloud/jira/software/scopes-for-oauth-2-3LO-and-forge-apps/)).
-  If a board call answers 401 or 403, try adding `read:project:jira` or `read:issue-details:jira`.
+- **Where this list comes from.** It is the scope Atlassian's OpenAPI specs
+  ([Jira](https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json),
+  [Jira Software](https://developer.atlassian.com/cloud/jira/software/swagger.v3.json)) name for each
+  endpoint the server calls, delete included. With a live scoped token, search and the board read
+  worked; the write tools have not been tried with one yet.
 
 When replacing a token, change the URL and the token together, then run `drunken-doctor`, a search,
 a board read, a comment and a move on a test issue. Revoke the old token only after all of them work.
