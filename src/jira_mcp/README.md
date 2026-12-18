@@ -62,11 +62,11 @@ Jira REST API itself. One scoped token covers one app, and it expires after 1 to
   prevent it, remove the account's Delete Issues permission in Jira.
 - **Scopes never add permissions.** The account still needs Edit Issues and Assign Issues in the
   project, and an assignee needs Assignable User.
-- **Where this list comes from.** It is the scope Atlassian's OpenAPI specs
+- **Where this comes from.** Atlassian's OpenAPI specs
   ([Jira](https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json),
-  [Jira Software](https://developer.atlassian.com/cloud/jira/software/swagger.v3.json)) name for each
-  endpoint the server calls, delete included. With a live scoped token, search and the board read
-  worked; the write tools have not been tried with one yet.
+  [Jira Software](https://developer.atlassian.com/cloud/jira/software/swagger.v3.json)) name the
+  scopes of each endpoint this server calls, and of the delete endpoint it does not call. With a live
+  scoped token, search and the board read worked; the write tools have not been tried with one yet.
 
 When replacing a token, change the URL and the token together, then run `drunken-doctor`, a search,
 a board read, a comment and a move on a test issue. Revoke the old token only after all of them work.
