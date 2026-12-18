@@ -74,7 +74,8 @@ def skills_index(skills_root: Path) -> str:
             f"place: {', '.join(repeated)}"
         )
     entries = []
-    for name, skill in zip(names, files, strict=True):
+    for skill in files:
+        name = skill.parent.name
         trigger = _TRIGGER.search(skill.read_text(encoding="utf-8-sig"))
         command = f" (`{trigger.group(1)}`)" if trigger else ""
         entries.append(
