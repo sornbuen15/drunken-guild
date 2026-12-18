@@ -690,6 +690,28 @@ def segments(
     return _segments(command, powershell)
 
 
+def program_name(word: str) -> str:
+    """The program *word* starts, without its folder or ``.exe``."""
+    return _program(word)
+
+
+def command_words(segment: str) -> list[str]:
+    """The words of *segment*, from the program it runs."""
+    return _strip_prefixes(_words(segment))
+
+
+def quoted_substitutions(command: str, powershell: bool = False) -> list[str]:
+    """The text after ``$(`` in each word of *command* that holds one, such as
+    ``"$(cat file)"``: quotes keep the segment split from reading it."""
+    return [
+        word.partition("$(")[2]
+        for line in inner_lines(command, powershell)
+        for _operator, segment in pr.segments_with_leading_operator(line)
+        for word in _words(segment)
+        if "$(" in word
+    ]
+
+
 def inner_lines(command: str, powershell: bool = False) -> list[str]:
     """Every distinct command line a wrapper (or the top level) runs for
     *command* -- the top-level text and each wrapper's own inner body, on
@@ -822,49 +844,6 @@ def _python_reads_stdin(
         elif not word.startswith("-"):
             return False
     return segment_has_heredoc or piped
-
-
-#: Programs that print the files they are given.
-_PRINTS_FILES: Final = frozenset(
-    {"cat", "type", "less", "more", "head", "tail", "bat", "get-content", "gc"}
-)
-#: Endings of a ``.env`` template, which holds no secret.
-_ENV_TEMPLATE_ENDINGS: Final = (".example", ".sample", ".template", ".dist")
-
-
-def _is_env_file(word: str) -> bool:
-    name = word.lstrip("<").replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return name.startswith(".env") and not name.endswith(_ENV_TEMPLATE_ENDINGS)
-
-
-def _printed_files(words: list[str]) -> list[str]:
-    """The arguments *words* gives a program that prints files, without the
-    target of a ``>``, with or without spaces around it. PowerShell also calls
-    ``Get-Content`` mid-expression."""
-    names = [_program(word) for word in words]
-    if names[0] not in _PRINTS_FILES:
-        if "get-content" not in names:
-            return []
-        words = words[names.index("get-content") :]
-    return [
-        word.split(">", 1)[0]
-        for previous, word in zip(words, words[1:], strict=False)
-        if not previous.endswith(">")
-    ]
-
-
-def prints_env_file(command: str, powershell: bool = False) -> bool:
-    """Whether *command* prints a ``.env`` file: ``cat .env``, ``Get-Content
-    .env``. Only the programs in :data:`_PRINTS_FILES` are read; ``grep``, an
-    editor or a script that opens the file is not."""
-    for _operator, segment, words in _segments(command, powershell):
-        if powershell:
-            # A backslash is a path separator there, not an escape.
-            words = _strip_prefixes(_words(segment.replace("\\", "/")))
-        files = _printed_files(words) if words else []
-        if any(_is_env_file(part) for word in files for part in word.split(",")):
-            return True
-    return False
 
 
 def feeds_interpreter_stdin(command: str, powershell: bool = False) -> bool:

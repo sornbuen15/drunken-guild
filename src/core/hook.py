@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
-from . import hook_fences, hook_floor_original_checks, shell_text
+from . import hook_fences, hook_floor_original_checks, secret_access, shell_text
 from . import permission_rules as pr
 from .exclude import GitCommandError, run_git
 
@@ -81,10 +81,11 @@ DENIED_BY_RULE = (
 )
 
 DENIED_BY_FLOOR = (
-    "Blocked by the secret floor built into drunken-hook (.env*, ~/.drunken, "
-    "age keys, op read, op item get). It applies in every project and no "
-    "project rule can lift it — raise it with the Boss directly if it "
-    "genuinely needs to happen."
+    "Blocked by the secret floor built into drunken-hook: this call would show "
+    "the text of a secret (a .env file, ~/.drunken, a credential file, a private "
+    "key, or a value from op, gh, sops and the like). To check a key exists, use "
+    "grep -c or grep -q; to use a secret, let the program read it itself or run "
+    "it under op run. No project rule can lift this — raise it with the Boss."
 )
 
 UNREADABLE = (
@@ -2363,8 +2364,32 @@ def _is_unreadable(tool_name: str, tool_input: dict[str, Any]) -> bool:
 _MAX_READINGS: Final = 64
 
 
+#: Tools that run a shell command under another name, and the shells that may
+#: read it: the app's terminal is PowerShell on Windows and a POSIX shell
+#: elsewhere.
+_SHELLS_BEHIND: Final = {
+    "Monitor": ("Bash",),
+    "mcp__terminal__run_in_terminal": ("PowerShell", "Bash"),
+}
+
+
 def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     """Resolve one tool call. Pure.
+
+    A tool that runs a shell command under another name is decided as that
+    shell; every other call as itself.
+    """
+    tool_input = payload.get("tool_input")
+    if isinstance(tool_input, dict) and tool_input.get("command"):
+        for shell in _SHELLS_BEHIND.get(str(payload.get("tool_name", "")), ()):
+            decision = _decide_call({**payload, "tool_name": shell}, rules)
+            if decision.permission is not None:
+                return decision
+    return _decide_call(payload, rules)
+
+
+def _decide_call(payload: dict[str, Any], rules: pr.Rules) -> Decision:
+    """Resolve one tool call under its own name.
 
     The text as typed is decided first. A shell command it leaves undecided is
     then decided again the way a shell reads it, comments and heredoc text left
@@ -2451,7 +2476,7 @@ def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # 1. Deny, before anything else and regardless of mode. The built-in
     # secret floor first (DG-577): it is not read from `rules`, so no project
     # settings file -- present, absent or permissive -- can remove it.
-    if pr.is_denied_by_builtin_floor(tool_name, tool_input, cwd) or _prints_env_file(
+    if pr.is_denied_by_builtin_floor(tool_name, tool_input, cwd) or _shows_secret(
         tool_name, tool_input
     ):
         return Decision("deny", DENIED_BY_FLOOR)
@@ -2488,12 +2513,14 @@ def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     return Decision(None)
 
 
-def _prints_env_file(tool_name: str, tool_input: dict[str, Any]) -> bool:
-    """Whether a shell call prints a ``.env`` file, which ``Read`` may not open
-    either."""
-    return tool_name in hook_fences.SHELL_TOOLS and hook_fences.prints_env_file(
-        str(tool_input.get("command", "")), tool_name == "PowerShell"
-    )
+def _shows_secret(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """Whether a call that is not a plain ``Read`` or ``Edit`` of a secret file
+    would show its text all the same."""
+    if tool_name in hook_fences.SHELL_TOOLS:
+        return secret_access.command_shows_secret(
+            str(tool_input.get("command", "")), tool_name == "PowerShell"
+        )
+    return secret_access.paths_show_secret(tool_name, tool_input)
 
 
 def _merge_push_or_stdin_reason(
