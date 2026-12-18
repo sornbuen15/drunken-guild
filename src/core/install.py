@@ -988,18 +988,21 @@ def _print_status(report: StatusReport) -> None:
 #: rule plus what this machine actually has installed, so an agent is told
 #: once, every session, rather than relying on a file that may not exist or a
 #: model that may not remember.
+#:
+#: It suggests and never orders: the project's AGENTS.md decides what is authorized, and an order
+#: here turned a question into a build.
 ROUTING_RULE: Final = (
-    "Guild routing, read before doing the work yourself: a new project or a "
-    "requirement that changed -> run /prd, then /clarify, /ddd, /breakdown, in "
-    "that order. A ticket that is ready to build -> run /build, carried out by "
-    "the worker agent; its pull request is read by the reviewer agent before "
-    "the Boss merges it. Planning or breaking work into tickets -> use the "
-    "manager agent. A Jira ticket to write, read or move -> use /jira-tickets. "
-    "Git: branch, commit, PR, merge strategy -> use /git-workflow. End of day "
-    "or closing a session -> run /audit. Call the skill or agent with the "
-    "Skill or Agent tool instead of doing the work yourself. When the project "
-    "already has an example of what is asked, follow it and do not ask the "
-    "Boss which option to choose."
+    "Guild routing, a suggestion only: AGENTS.md and the Boss decide what is "
+    "authorized. A question, review or plan is answered, not built. When the "
+    "work fits, these help: a new project or a requirement that changed -> "
+    "/prd, then /clarify, /ddd, /breakdown, in that order. An approved task "
+    "ready to build -> /build, in the worker role. A change to review -> the "
+    "reviewer role. Planning or breaking work into tickets -> the manager "
+    "role. A Jira ticket, if the project uses Jira -> /jira-tickets. Git: "
+    "branch, commit, PR, merge strategy -> /git-workflow. End of day or "
+    "closing a session -> /audit. Open one with the Skill or Agent tool; skip "
+    "them when the work is small or none fits. When the project already has "
+    "an example of what is asked, follow it."
 )
 
 #: The bare command, used only when nothing resolves to an absolute path
@@ -1238,11 +1241,14 @@ GUILD_ROUTE_FALLBACK: Final = "drunken-install route"
 #: DG-521 SCOPE item 2: a role name (installed as both a skill and an agent) is called through
 #: the Agent tool with its subagent_type; everything else is called through the Skill tool --
 #: see :func:`_render_route_text`, which fills in the clause(s) between these two.
-_ROUTE_PREFIX: Final = "Guild routing for this prompt: before doing the work, call "
+_ROUTE_PREFIX: Final = (
+    "Guild routing suggestion for this prompt: if it asks for this work, use "
+)
 #: DG-566: the hook only suggests. It used to end ". Do this first, then follow what it says.",
 #: an order that turned a question into a build -- measured right in 16 of 28 prompts.
 _ROUTE_SUFFIX: Final = (
-    ". A suggestion only: skip it when the prompt does not ask for this work."
+    ". Skip it when the prompt does not ask for this work; AGENTS.md and the Boss "
+    "decide what is authorized."
 )
 
 
