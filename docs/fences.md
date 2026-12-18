@@ -188,12 +188,10 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   needing only the raw one -- a misreading that still lands on denying rather than missing a real
   bypass), `--attr-source`'s separate value, the decoded form of the `.git/hooks`-substitution
   check, and `python -m pre_commit`'s glued (`-mpre_commit`) spelling.
-- **Known limits DG-601 round 3 leaves standing, each a later ticket's scope:** a `#` comment
-  containing an apostrophe (`# don't do this`) can shift what the rest of the line reads as quoted;
+- **Known limits DG-601 round 3 leaves standing, each a later ticket's scope:**
   an alias body that itself runs a `!`-prefixed shell command, or names a second alias, is not
   followed through; `builtin`/`command`/`!`/`else`/`function`/`local`/`+=`/`set -ea` export
-  tracking is not read the way a plain `export`/`declare -x` already is; quote state after a
-  comment holding an apostrophe, or after a heredoc, can be left wrong for the rest of the line;
+  tracking is not read the way a plain `export`/`declare -x` already is;
   `git submodule foreach`, `git rebase -x`, and `git bisect run` each hand a command to a shell of
   their own that this floor does not read inside; `$"..."` locale quoting and `${env:SKIP}`
   indirection are not decoded; `cmd /c "set SKIP=..."` is not read as setting an environment
@@ -319,6 +317,13 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   bounded budget to keep unwrapping now says so, rather than reusing the hook-bypass wording, since
   the floor never actually finished reading it either way. All fixed and tested
   (`tests/test_dg601_adversarial_review.py`).
+- **A quote in a comment or a heredoc no longer hides the lines after it (2026-12-18).** The
+  scanners read the apostrophe in `# don't` as an opening quote, so no fence saw any later line.
+  A shell command is now checked twice: as typed, and as a shell reads it, with comments and
+  heredoc text left out (`src/core/shell_text.py`). The second check can only add a denial. When a
+  quote is never closed, each line is also checked on its own. Not read: a command substitution
+  inside a heredoc's text. Tested in `tests/test_floor_reads_past_comments.py`; not re-measured
+  against recorded sessions.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. A template carve-out is a follow-up.
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule

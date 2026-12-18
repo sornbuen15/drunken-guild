@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
-from . import hook_fences, hook_floor_original_checks
+from . import hook_fences, hook_floor_original_checks, shell_text
 from . import permission_rules as pr
 from .exclude import GitCommandError, run_git
 
@@ -2358,8 +2358,57 @@ def _is_unreadable(tool_name: str, tool_input: dict[str, Any]) -> bool:
     return not any(str(tool_input.get(key, "")).strip() for key in keys)
 
 
+#: How many lines inside wrappers are read again without their comments. Past
+#: it the call is denied, the same as one nested too deeply to unwrap.
+_MAX_READINGS: Final = 64
+
+
 def decide(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     """Resolve one tool call. Pure.
+
+    The text as typed is decided first. A shell command it leaves undecided is
+    then decided again the way a shell reads it, comments and heredoc text left
+    out (:mod:`core.shell_text`): a quote inside either would otherwise hide
+    every later line. The first denial is the answer, so a second reading only
+    ever adds one.
+    """
+    decision = _decide_one(payload, rules)
+    tool_name = str(payload.get("tool_name", ""))
+    tool_input = payload.get("tool_input")
+    if (
+        decision.permission is not None
+        or tool_name not in hook_fences.SHELL_TOOLS
+        or not isinstance(tool_input, dict)
+    ):
+        return decision
+
+    powershell = tool_name == "PowerShell"
+    pending = [str(tool_input.get("command", ""))]
+    read = set(pending)
+    while pending:
+        command = pending.pop()
+        for text in shell_text.other_readings(command, powershell=powershell):
+            if text in read:
+                continue
+            if len(read) > _MAX_READINGS:
+                return Decision("deny", UNWRAP_BUDGET_EXCEEDED)
+            read.add(text)
+            pending.append(text)
+            other = _decide_one(
+                {**payload, "tool_input": {**tool_input, "command": text}}, rules
+            )
+            if other.permission is not None:
+                return other
+        # A wrapper's own argument is a command with comments of its own.
+        for line in hook_fences.inner_lines(command, powershell):
+            if line not in read:
+                read.add(line)
+                pending.append(line)
+    return decision
+
+
+def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
+    """Resolve one tool call from its text exactly as given.
 
     Order matters and is asserted in the tests: the floor first, then silence.
     """
