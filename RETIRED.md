@@ -3,9 +3,10 @@
 What this project has withdrawn, why, and what took its place. **This file is the record;
 the content itself is not tracked.**
 
-`_not_used/` still exists on disk, and an agent still moves retired things into it rather than
-deleting them. It is no longer committed (DG-291). Nothing was lost in making that change — every
-path below is reachable from the commit named beside it.
+Retiring a tracked file means removing it with Git in an authorized change and adding a row here in
+the same change; history keeps the content. Older rows went through `_not_used/`, a directory that
+stopped being committed (DG-291) and is no longer used for new retirements. Every path below is
+reachable from the commit named beside it.
 
 ## Why the content is not published
 
@@ -72,6 +73,6 @@ commits.
 
 ## Adding to this list
 
-Move the thing into `_not_used/` as before, then add a row here. The row is the part that is
-committed, so it has to carry the reason on its own — "see the directory" points at something a
-fresh clone does not have.
+Remove the file with `git rm` and add a row here in the same change: what went, why, what replaced
+it, and a commit to recover it from. The row has to carry the reason on its own; the content is
+only in history.

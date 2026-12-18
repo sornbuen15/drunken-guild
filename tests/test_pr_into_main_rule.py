@@ -107,7 +107,7 @@ def test_deleting_the_rule_is_caught() -> None:
     regression as the old sentence coming back."""
     text = AGENTS_MD.read_text(encoding="utf-8")
     bullet_start = text.index("- **An agent may open a pull request into `develop`")
-    bullet_end = text.index("\n- Do not commit, push, or open a pull request")
+    bullet_end = text.index("\n- **An agent commit passes `--author`**")
     mutated = text[:bullet_start] + text[bullet_end + 1 :]
     with pytest.raises(AssertionError):
         _assert_rule_intact(mutated, AGENTS_MD_CLAIMS, "AGENTS.md (mutated)")
