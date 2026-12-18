@@ -71,6 +71,21 @@ Replayed: 45,916 tool calls and 1,450 typed prompts.
 | Agent merge | 9 | 5 | pushes to `main` in throwaway repositories with a local bare remote, made to reproduce a bug |
 | Python on stdin | 673 | 0 | every one starts Python reading stdin; most fed it a heredoc, which does not hang, but the rule names the shape, and the Boss's own user-level hook has denied the same shape since 2026-11-02 |
 
+Measured again on 2026-12-18, after the PowerShell, wrapper, comment and `.env` changes: 50,289 tool
+calls.
+
+| Fence | Denials | False | What the false ones were |
+|---|---|---|---|
+| Secret floor | 53 | 28 | 20 templates through `Read`, `Edit` or `Write`; 7 texts that named a secret command; 1 `cat .env` piped into a byte count |
+| Settings deny | 170 | not judged again | 160 hold `rm -rf` |
+| Unreadable call | 18 | 0 | — |
+| Hook bypass | 24 | 16 | 7 test scripts written through a heredoc; 8 searches or looks at files, among them `grep -n "git" <file>`; 1 `printf` of a bypass |
+| Agent merge | 10 | 6 | pushes to a throwaway or local remote |
+| Python on stdin | 688 | not judged again | — |
+
+Hook bypass went from 2 false denials of 10 to 16 of 24: the plain text checks that returned on
+purpose, so that no wrapper hides a bypass, also read text that only names one.
+
 | Route hook | Prompts | With a suggestion | Wrong in a sample of 60 |
 |---|---|---|---|
 | `drunken-install route` | 1,450 | 437 | 19 (32%) |
@@ -101,13 +116,14 @@ pull-request requests routed to `reviewer`; a long paste with no tags is still r
   `xargs`, `bash -c`, `cmd /c`, `powershell -Command` and `$'…'` quoting are unwrapped. The plain
   text checks that came first still run beside the precise ones, and a call is denied if either
   denies it. A command longer than 64 KiB, or wrapped too deeply to finish reading, is denied.
-  Tested in `tests/test_dg601_adversarial_review.py`; not re-measured against recorded sessions.
+  Tested in `tests/test_dg601_adversarial_review.py`; measured again above.
 - **A quote in a comment or a heredoc no longer hides the lines after it (2026-12-18).** The
   scanners read the apostrophe in `# don't` as an opening quote, so no fence saw any later line.
   A shell command is now checked twice: as typed, and as a shell reads it, with comments and
   heredoc text left out (`src/core/shell_text.py`). The second check can only add a denial. When a
   quote is never closed, each line is also checked on its own. Tested in
-  `tests/test_floor_reads_past_comments.py`; not re-measured against recorded sessions.
+  `tests/test_floor_reads_past_comments.py`. On 26,496 recorded shell calls it added 3 denials,
+  none false.
 - **The secret floor blocks templates:** `.env.example` and `.env.template` hold no secret by
   convention, and they were 20 of the 26 false denials. It stays so (Known limits).
 - **`rm -rf` is denied by policy, not by harm:** 145 of 154 were throwaway directories. The rule
@@ -143,7 +159,8 @@ The Jira fence recognises the status name `Done` only.
 
 Denied although harmless, and kept so:
 
-- a commit, a search or an `echo` whose text holds `pre-commit uninstall`;
+- a commit, a search or an `echo` whose text holds `pre-commit uninstall`, and a search for the
+  word `git` with `-n`;
 - `git commit -uno`, `NOSKIP=1 git status`, and a `grep` for `hooksPath` in `.git/config`;
 - reading or editing a template such as `.env.example`.
 
