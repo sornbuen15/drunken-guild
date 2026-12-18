@@ -153,8 +153,8 @@ description: >
       - [ ] Skill files follow canonical SKILL.md structure (see AGENTS.md)
       - [ ] Agent files follow canonical agent `.md` structure (see AGENTS.md)
       - [ ] Sync scripts have NOT been run — installation is always a manual user step
-      - [ ] When local CI is selected, the build skill's `references/local-ci-handoff.md` is done and
-        skipped/not-run checks are listed in `## Evidence`
+      - [ ] If local CI was run, its result is recorded in `## Evidence` as the build skill's
+        `references/local-ci-handoff.md` describes, with skipped/not-run checks listed
     </rule>
 
     <rule priority="HIGH" name="PR Title and Description">

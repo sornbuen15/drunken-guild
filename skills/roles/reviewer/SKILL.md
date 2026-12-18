@@ -68,8 +68,8 @@ description: >
        - all external input validated at the boundary; parameterised queries; escaped output
        - no secret in code, committed config or logs; secrets from a secret store
        - TLS for anything sensitive; explicit, restrictive CORS; rate limits on auth and public APIs
-       - no known CVEs in dependencies; versions pinned; scanning in CI is evidenced by a
-         local-CI report that is current as the build skill's `references/local-ci-handoff.md` defines
+       - no known CVEs in dependencies; versions pinned; scanning in CI is evidenced by
+         the project's CI run, or by a local-CI report that is current as the build skill's `references/local-ci-handoff.md` defines
     4. **Rate** each finding by likelihood × impact. Critical and High findings name mitigation
        options and evidence; the owner decides how to proceed unless project policy says otherwise.
   </security_review>
