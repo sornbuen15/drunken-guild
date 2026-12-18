@@ -11,8 +11,8 @@ That is the mechanism this generator relies on: the adapter carries the
 Claude-specific plumbing (``model``, ``tools``, ``skills:``) and nothing else, so the
 role's own rules live in exactly one place.
 
-No PyYAML, deliberately — this runs under the bare system ``python3`` a contributor's
-machine has, not the project's own `uv` environment. ``agents/_sources.json`` is read
+No PyYAML, deliberately — this runs under any Python 3.12+, without the project's own
+`uv` environment. ``agents/_sources.json`` is read
 with the standard library's ``json`` module; each skill's frontmatter is parsed with a
 small hand-written scan, not a YAML parser.
 

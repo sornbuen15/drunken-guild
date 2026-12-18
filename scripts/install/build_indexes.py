@@ -9,7 +9,7 @@ Run it after changing a skill's or an agent's name or description, and commit
 the result. ``--check`` writes nothing and exits 1 when a file is out of date.
 Installing is ``drunken-install``'s job.
 
-Standard library only, so it runs without the project's environment. Output is
+Needs Python 3.12+ and no project environment: standard library only. Output is
 UTF-8 with LF line ends and one final newline on every platform, because a
 generated file that is also committed must not depend on who generated it.
 """

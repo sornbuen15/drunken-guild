@@ -9,9 +9,8 @@ adapters from the skills gives the committed bytes.
 No PyYAML here either, by design: the generator (and this test module) reads
 `agents/_sources.json` with the standard library's `json`, and a skill's
 `description:` with a small hand-written frontmatter scan -- not a YAML
-parser, since the
-generator has to run under the bare system `python3` an operator's machine
-has, not this project's own `uv` environment.
+parser, since the generator has to run under any Python 3.12+, without this
+project's own `uv` environment.
 """
 
 from __future__ import annotations

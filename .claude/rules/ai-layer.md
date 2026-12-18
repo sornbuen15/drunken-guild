@@ -95,7 +95,7 @@ scripts/install/install_mcp.sh       → prints or writes the MCP config (the sa
 
 `skills/INDEX.md`, `agents/INDEX.md` and `agents/<role>.md` are generated *and* committed, so they go
 stale on any change to a skill's name or description. Rebuild them with
-**`python3 scripts/install/build_indexes.py`** and commit the result: it writes only inside this
+**`python scripts/install/build_indexes.py`** and commit the result: it writes only inside this
 repository, so an agent may run it. `tests/test_build_indexes.py` fails while they are stale.
 
 **An install removes nothing by itself** (DG-359). After a retirement the retired skill stays

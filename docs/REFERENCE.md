@@ -33,11 +33,11 @@ from user-facing pages instead of repeating them.
 
 - [Claude Code CLI](https://claude.ai/code), installed and authenticated
 - Git
-- macOS / Linux: Bash 3.2+ and `rsync` · Windows: PowerShell 5.1+ or [PowerShell 7+](https://github.com/PowerShell/PowerShell/releases)
+- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). `pyenv install 3.12`
+  is one way to get it
 
 **For the runtime**, additionally:
 
-- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/)
 - A Jira account, and a Discord bot if you want approvals
 
 ---
@@ -100,7 +100,7 @@ uv run drunken-install all    # → ~/.claude/skills and ~/.claude/agents
 ```
 
 After changing a skill's or an agent's name or description, rebuild the committed indexes with
-`python3 scripts/install/build_indexes.py`. It installs nothing.
+`python scripts/install/build_indexes.py`. It installs nothing.
 
 Then invoke a skill by its trigger — `/prd`, `/breakdown`, `/build`, `/isolate` — or hand work
 to an agent. `skills/INDEX.md` and `agents/INDEX.md` list every one with its path and trigger.

@@ -46,7 +46,7 @@ def _tree(root):
 
 def test_the_committed_files_are_what_the_script_writes():
     stale = build_indexes.out_of_date(build_indexes.build(REPO_ROOT))
-    assert not stale, f"run python3 scripts/install/build_indexes.py: {stale}"
+    assert not stale, f"run python scripts/install/build_indexes.py: {stale}"
 
 
 def test_it_builds_exactly_the_generated_files():

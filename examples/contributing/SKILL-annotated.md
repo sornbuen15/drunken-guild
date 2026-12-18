@@ -348,5 +348,5 @@ never optional.
 - [ ] If the skill does anything expensive to undo, it prints a concrete proposal, names the call
       it will not make before a yes, and says why the undo is not free
 - [ ] All content is in English
-- [ ] You ran `python3 scripts/install/build_indexes.py` and confirmed the skill appears
+- [ ] You ran `python scripts/install/build_indexes.py` and confirmed the skill appears
       in `INDEX.md` with the trigger you expected

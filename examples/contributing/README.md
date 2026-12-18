@@ -40,7 +40,7 @@ See [`SKILL-annotated.md`](./SKILL-annotated.md) for a fully annotated example e
 ### 3. Deploy
 
 ```bash
-python3 scripts/install/build_indexes.py   # rebuild skills/INDEX.md, then commit it
+python scripts/install/build_indexes.py   # rebuild skills/INDEX.md, then commit it
 uv run drunken-install skills                # the operator runs this, not an agent
 ```
 
@@ -81,7 +81,7 @@ tools: <comma-separated tool list>
 ### 3. Deploy
 
 ```bash
-python3 scripts/install/build_indexes.py   # rebuild agents/INDEX.md, then commit it
+python scripts/install/build_indexes.py   # rebuild agents/INDEX.md, then commit it
 uv run drunken-install agents                # the operator runs this, not an agent
 ```
 
