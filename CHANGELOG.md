@@ -30,6 +30,8 @@ while a release is being prepared, and is renamed to the version when it is tagg
 
 ### Security
 - The secret floor is built in: a project's settings cannot remove it.
+- The secret floor refuses a shell command that prints a `.env` file, such as `cat .env`. Templates
+  such as `.env.example` stay readable through the shell.
 - The floor reads the `PowerShell` tool and commands inside a wrapper, such as `bash -c`.
 - A quote in a comment or a heredoc no longer hides the lines after it from the floor.
 - `docs/fences.md` lists what the floor does not stop. Read it before relying on the floor.
