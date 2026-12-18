@@ -15,7 +15,7 @@
 
 <!-- FRONTMATTER — required, and it comes FIRST.
 
-     A skill without frontmatter is invisible: `install_skills.sh` reads `description:` to build
+     A skill without frontmatter is invisible: `build_indexes.py` reads `description:` to build
      INDEX.md, and Claude reads it to decide whether the skill is relevant at all.
 
      Two fields:
@@ -348,5 +348,5 @@ never optional.
 - [ ] If the skill does anything expensive to undo, it prints a concrete proposal, names the call
       it will not make before a yes, and says why the undo is not free
 - [ ] All content is in English
-- [ ] You ran `./scripts/install/install_skills.sh --index-only` and confirmed the skill appears
+- [ ] You ran `python3 scripts/install/build_indexes.py` and confirmed the skill appears
       in `INDEX.md` with the trigger you expected

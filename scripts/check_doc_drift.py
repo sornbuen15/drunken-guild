@@ -43,10 +43,22 @@ RETIRED = (
     Retired("com.drunkenteam.agy-daemon", "DG-244", "com.drunkenteam.daemon"),
     Retired("discord_outbox.json", "DG-232 / DG-243", "$DRUNKEN_HOME/approvals.json"),
     Retired("Silent Wait Protocol", "DG-232", "request_boss_approval_async"),
-    Retired("sync_skills.sh", "DG-269", "install_skills.sh"),
-    Retired("sync_agents.sh", "DG-269", "install_agents.sh"),
-    Retired("sync_skills.ps1", "DG-269", "install_skills.ps1"),
-    Retired("sync_agents.ps1", "DG-269", "install_agents.ps1"),
+    Retired("sync_skills.sh", "DG-269", "drunken-install skills"),
+    Retired("sync_agents.sh", "DG-269", "drunken-install agents"),
+    Retired("sync_skills.ps1", "DG-269", "drunken-install skills"),
+    Retired("sync_agents.ps1", "DG-269", "drunken-install agents"),
+    Retired(
+        "install_skills.sh",
+        "1.x slim",
+        "drunken-install skills, or scripts/install/build_indexes.py",
+    ),
+    Retired(
+        "install_agents.sh",
+        "1.x slim",
+        "drunken-install agents, or scripts/install/build_indexes.py",
+    ),
+    Retired("install_skills.ps1", "1.x slim", "drunken-install skills"),
+    Retired("install_agents.ps1", "1.x slim", "drunken-install agents"),
     Retired(".agents/skills/", "DG-267", "skills/ and agents/, installed by script"),
     Retired("Drunken-Team", "DG-274", "Drunken Guild"),
     Retired("Drunken Team", "DG-274", "Drunken Guild"),
@@ -74,9 +86,7 @@ RETIRED = (
     Retired(
         "check_worktree_isolation.py", "DG-349", "git-workflow's One Working Tree rule"
     ),
-    Retired(
-        "sync_customizations.py", "DG-349", "install_skills.sh / install_agents.sh"
-    ),
+    Retired("sync_customizations.py", "DG-349", "drunken-install all"),
     Retired(
         "antigravity_payload_debug", "DG-349", "nothing; the mapping it logged is gone"
     ),

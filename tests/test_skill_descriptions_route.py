@@ -8,7 +8,7 @@ leaves the agent to guess, which is the failure REQ-002 names: the rules are
 followed, but nothing says when to reach for them.
 
 Two shapes are held here. The description opens with the situation — the index
-cuts each one at 160 characters (`_truncate.py 160`), and the "Apply when…"
+cuts each one at 160 characters (`build_indexes.py`), and the "Apply when…"
 sentence used to sit past the cut. And it quotes at least one plain request, the
 way a person would say it, with no two skills claiming the same one.
 """

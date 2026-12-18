@@ -120,11 +120,11 @@ class TestTheCheckReportsRatherThanFixes:
         assert entry.status == "warn"
         assert "git-workflow" in entry.detail
         # The remedy is an install, which is the operator's to run, not ours.
-        assert "install_skills.sh" in entry.detail
+        assert "drunken-install skills" in entry.detail
 
 
 class TestExtraInstalledSkillsEndTheOkDG359:
-    """DG-359. `install_skills.sh` copies in and prunes nothing, and this check
+    """DG-359. An install copies in and prunes nothing, and this check
     answered only "are ours all there" — never "is anything else there too".
     Measured: 34 retired skill directories stayed installed after the 2.0.0
     re-scope, and `drunken-doctor` reported "all 11 skills match the source"

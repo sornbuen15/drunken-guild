@@ -4,8 +4,8 @@
 #
 # Two things, and the second is the one that was missing:
 #
-# 1. install_skills.sh names anything installed-but-not-produced-here under
-#    "Installed but not produced here". A name listed here says that is
+# 1. drunken-install names anything installed-but-not-produced-here as
+#    "unrecognised". A name listed here says that is
 #    expected, and stops it being reported every run.
 #
 # 2. It is the repository's statement of provenance. An empty file is a claim

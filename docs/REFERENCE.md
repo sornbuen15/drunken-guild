@@ -91,28 +91,16 @@ The clone-and-run path below stays for contributors.
 
 ### Quick start — the AI layer, from a clone
 
-No Python, no credentials, no server. Clone and install:
+No credentials, no server. Clone and install the working tree, the same on Windows PowerShell:
 
 ```bash
 git clone https://github.com/sornbuen15/drunken-guild.git
 cd drunken-guild
-./scripts/install/install_skills.sh    # → ~/.claude/skills/
-./scripts/install/install_agents.sh    # → ~/.claude/agents/
+uv run drunken-install all    # → ~/.claude/skills and ~/.claude/agents
 ```
 
-Add `--index-only` to rebuild `INDEX.md` without installing anything.
-
-> The PowerShell pair has no `--index-only`. The
-> gap is stated in each script's header: there is no Windows machine here to test against, and an
-> untested installer writing into a shared config directory is worse than one that does less.
-
-Windows (PowerShell):
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one-time, if blocked
-.\scripts\install\install_skills.ps1
-.\scripts\install\install_agents.ps1
-```
+After changing a skill's or an agent's name or description, rebuild the committed indexes with
+`python3 scripts/install/build_indexes.py`. It installs nothing.
 
 Then invoke a skill by its trigger — `/prd`, `/breakdown`, `/build`, `/isolate` — or hand work
 to an agent. `skills/INDEX.md` and `agents/INDEX.md` list every one with its path and trigger.
@@ -251,16 +239,7 @@ path, from a clone:
 ```bash
 git clone https://github.com/sornbuen15/drunken-guild.git
 cd drunken-guild
-./scripts/install/install_skills.sh    # → ~/.claude/skills/
-./scripts/install/install_agents.sh    # → ~/.claude/agents/
-```
-
-Windows:
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one-time, only if blocked
-.\scripts\install\install_skills.ps1
-.\scripts\install\install_agents.ps1
+uv run drunken-install all    # → ~/.claude/skills and ~/.claude/agents; the same on Windows
 ```
 
 Verify — you should see the skill directories and an index:

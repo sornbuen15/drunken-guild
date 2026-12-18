@@ -4,9 +4,8 @@ REQ-022: a new skill reaches a machine that has the guild installed with one com
 model call. The skills travel inside the wheel as ``drunken_skills`` (DG-498); this reads that copy —
 or, run from a source checkout, the repository's own ``skills/`` — and makes the target match it.
 
-It does what ``scripts/install/install_skills.sh`` and ``.ps1`` do, in one place that behaves the same
-on Windows and POSIX (the two scripts disagreed: DG-455 a case-only name, DG-458 ``$env:HOME`` not
-sandboxing, DG-488 a missing BOM). The scripts stay until this has shipped.
+It is the only installer, and it behaves the same on Windows and POSIX. The shell scripts it
+replaced disagreed with each other; ``RETIRED.md`` records them.
 
 * **Install/update:** each skill folder is copied file by file; a file is rewritten only when its
   bytes differ, through a temporary file and an atomic replace, so an interrupted run leaves either
@@ -370,8 +369,7 @@ def _find_orphans(
     not "retired", not "unrecognised" — because ``drunken-install extras`` put it there on
     purpose, and a name can be on ``retired_skills.txt`` *and* shipped today under
     ``drunken-extras`` at the same time (DG-514): "currently shipped elsewhere" must win over "on
-    the retired list", the same rule ``install_skills.sh``/``.ps1`` and ``doctor.py`` already
-    apply — this was the one place in the Python installer that had never been taught it.
+    the retired list", the same rule ``doctor.py`` applies.
     """
     orphans: list[Orphan] = []
     for name in _installed_names(target_root):
