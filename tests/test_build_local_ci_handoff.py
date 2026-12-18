@@ -41,6 +41,7 @@ def test_a_reported_result_is_tied_to_the_pushed_head() -> None:
     text = _flat(HANDOFF)
 
     steps = (
+        "merge the latest pr base branch",
         "push the branch",
         "ci check --profile full",
         "ci verify <report.json> --json",
