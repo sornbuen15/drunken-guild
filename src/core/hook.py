@@ -13,8 +13,8 @@ be able to authorise ``rm -rf``. With the remote half gone, the floor is the
 whole file, and it answers the same three questions it always did:
 
 1. Does a deny rule match this call? Then ``deny``, whatever the mode. The
-   secret floor (``.env*``, ``~/.drunken``, ``**/age/keys.txt``, ``op read``,
-   ``op item get``) is built in and checked first, so it holds in a project
+   secret floor (credential files and the commands that print a secret,
+   :mod:`core.secret_access`) is built in and checked first, so it holds in a project
    with no ``.claude/settings.json`` and no project rule can remove it
    (DG-577).
 2. Can this call be read at all? A ``Bash`` with no command and a ``Read`` with

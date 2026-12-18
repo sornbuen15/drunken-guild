@@ -39,6 +39,9 @@ _SECRET_STORE: Final = re.compile(
     r")"
 )
 
+#: ``.env``, ``.env.local``, ``.env*``, ``.envrc``; not ``.environment``.
+_ENV_NAME: Final = re.compile(r"^\.env(?:rc)?(?![a-z0-9])")
+
 #: Endings of a ``.env`` template, which holds no secret.
 _ENV_TEMPLATE_ENDINGS: Final = (".example", ".sample", ".template", ".dist")
 
@@ -98,9 +101,12 @@ _INTERPRETER: Final = re.compile(
     r"^(?:python[\d.]*w?|py|node|deno|bun|perl|ruby|php|pwsh|powershell)$"
 )
 
-#: Code that opens a file, rather than only naming or copying it.
+#: Code that opens a file or starts another program, rather than only naming
+#: or copying the file.
 _CODE_READS: Final = re.compile(
-    r"\bopen\(|read|get_?contents|parse_ini|highlight_file", re.IGNORECASE
+    r"open\(|read|get_?contents|parse_ini|highlight_file"
+    r"|system|subprocess|exec|spawn|`",
+    re.IGNORECASE,
 )
 
 #: PowerShell that reads the file named in the parentheses after it.
@@ -153,7 +159,7 @@ def _is_secret_store(path: str) -> bool:
 
 def _is_env_file(path: str) -> bool:
     name = re.split(r"[/:]", _normalized(path))[-1]
-    return name.startswith(".env") and not name.endswith(_ENV_TEMPLATE_ENDINGS)
+    return bool(_ENV_NAME.match(name)) and not name.endswith(_ENV_TEMPLATE_ENDINGS)
 
 
 def _inline_code(program: str, arguments: list[str]) -> list[str]:
@@ -261,7 +267,7 @@ def _printed_files(program: str, arguments: list[str]) -> list[str]:
         return [
             path
             for word in arguments
-            if not re.search(r"\s|://", word)
+            if "file://" in word or not re.search(r"\s|://", word)
             for path in _PATH_IN_TEXT.findall(word)
         ]
     if program == "gh" and arguments[:1] == ["gist"]:
@@ -278,6 +284,34 @@ def _printed_files(program: str, arguments: list[str]) -> list[str]:
     ]
 
 
+def _prints_piped_files(before: list[str], words: list[str]) -> bool:
+    """Whether *words* prints the files whose names *before* pipes to it:
+    ``find . -name .env | xargs cat``, ``gci .env | Get-Content``."""
+    program = hook_fences.program_name(words[0])
+    if program == "xargs":
+        names = {hook_fences.program_name(word) for word in words[1:]}
+        if not names & (_PRINTS_FILES | _PATTERN_THEN_FILES):
+            return False
+    elif program not in ("get-content", "gc"):
+        return False
+    return any(_is_env_file(word) or _is_secret_store(word) for word in before[1:])
+
+
+def _prints_loaded_variables(command: str, powershell: bool) -> bool:
+    """Whether *command* loads a ``.env`` file and then prints variables:
+    ``source .env && env``."""
+    loaded = False
+    for words in hook_fences.words_as_typed(command, powershell):
+        if len(words) > 1 and words[0] in ("source", "."):
+            loaded = loaded or _is_env_file(words[1])
+        elif loaded and words:
+            prints_all = words in (["env"], ["set"], ["export"], ["export", "-p"])
+            echoes_one = words[0] in ("echo", "printf") and "$" in " ".join(words)
+            if prints_all or echoes_one or words[0] in ("printenv", "declare"):
+                return True
+    return False
+
+
 def _shows_secret(words: list[str]) -> bool:
     """Whether the one command *words*, its program first, shows a secret."""
     program, arguments = hook_fences.program_name(words[0]), words[1:]
@@ -287,11 +321,24 @@ def _shows_secret(words: list[str]) -> bool:
     return any(_is_env_file(part) for file in files for part in file.split(","))
 
 
+def _powershell_expression_shows_secret(before: list[str], words: list[str]) -> bool:
+    """The two PowerShell shapes that hide the program from its first word:
+    ``$text = Get-Content .env``, and a file named in the parentheses after it,
+    ``[IO.File]::ReadAllText('.env')`` or ``gc (Join-Path . '.env')``."""
+    names = [hook_fences.program_name(word) for word in words]
+    if "get-content" in names and _shows_secret(words[names.index("get-content") :]):
+        return True
+    reads_next = bool(before) and bool(_READS_WHAT_FOLLOWS.search(before[-1]))
+    return reads_next and any(map(_is_env_file, words))
+
+
 def _line_shows_secret(command: str, powershell: bool) -> bool:
     """Whether a command of *command* shows a secret, text inside quotes left
     unread."""
+    if _prints_loaded_variables(command, powershell):
+        return True
     before: list[str] = []
-    for _operator, segment, words in hook_fences.segments(command, powershell):
+    for operator, segment, words in hook_fences.segments(command, powershell):
         if powershell:
             # A backslash is a path separator there, not an escape.
             words = hook_fences.command_words(segment.replace("\\", "/"))
@@ -299,17 +346,10 @@ def _line_shows_secret(command: str, powershell: bool) -> bool:
             continue
         if _shows_secret(words):
             return True
-        if powershell:
-            # `$text = Get-Content .env`: the program can sit mid-expression.
-            names = [hook_fences.program_name(word) for word in words]
-            if "get-content" in names:
-                if _shows_secret(words[names.index("get-content") :]):
-                    return True
-            # `[IO.File]::ReadAllText('.env')`, `gc (Join-Path . '.env')`: the
-            # file is in the parentheses that follow.
-            if before and _READS_WHAT_FOLLOWS.search(before[-1]):
-                if any(map(_is_env_file, words)):
-                    return True
+        if operator == "|" and before and _prints_piped_files(before, words):
+            return True
+        if powershell and _powershell_expression_shows_secret(before, words):
+            return True
         before = words
     return False
 
@@ -324,7 +364,8 @@ def command_shows_secret(command: str, powershell: bool = False) -> bool:
         deeper = [
             inner
             for text in level
-            for inner in hook_fences.quoted_substitutions(text, powershell)
+            for words in hook_fences.words_as_typed(text, powershell)
+            for inner in (word.partition("$(")[2] for word in words if "$(" in word)
         ]
         if not deeper:
             return False

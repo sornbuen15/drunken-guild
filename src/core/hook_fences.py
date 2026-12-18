@@ -700,15 +700,13 @@ def command_words(segment: str) -> list[str]:
     return _strip_prefixes(_words(segment))
 
 
-def quoted_substitutions(command: str, powershell: bool = False) -> list[str]:
-    """The text after ``$(`` in each word of *command* that holds one, such as
-    ``"$(cat file)"``: quotes keep the segment split from reading it."""
+def words_as_typed(command: str, powershell: bool = False) -> list[list[str]]:
+    """The words of each command *command* runs, with the assignments and
+    prefix programs (``env``, ``sudo``) that :func:`segments` leaves out."""
     return [
-        word.partition("$(")[2]
+        _words(segment)
         for line in inner_lines(command, powershell)
         for _operator, segment in pr.segments_with_leading_operator(line)
-        for word in _words(segment)
-        if "$(" in word
     ]
 
 
