@@ -20,6 +20,7 @@ alone: the floor denies what it can read, and stays silent otherwise.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shlex
@@ -588,6 +589,9 @@ def _inner_line(words: list[str], operand: str | None = None) -> str | None:
     return None
 
 
+#: Every fence walks the same command, so the last few walks are kept. Callers
+#: read the lists and never change them.
+@functools.lru_cache(maxsize=16)
 def _scan_variant(
     command: str, powershell: bool
 ) -> tuple[list[tuple[str, str, list[str]]], list[str], bool]:
