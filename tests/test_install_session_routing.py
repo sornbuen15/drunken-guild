@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from core import hook_registration, install
+from core import hook_registration, install, routing
 
 BARE = hook_registration.GUILD_HOOK_FALLBACK  # "drunken-install context"
 
@@ -63,7 +63,7 @@ class TestContext:
         agents = tmp_path / "agents"
         skills.mkdir()
         agents.mkdir()
-        text = install.context_json(skills, agents)
+        text = routing.context_json(skills, agents)
         payload = json.loads(text)
         assert payload["hookSpecificOutput"]["hookEventName"] == "SessionStart"
         assert "additionalContext" in payload["hookSpecificOutput"]
@@ -76,7 +76,7 @@ class TestContext:
             "laravel-developer",
             "Use when building a Laravel feature end to end.",
         )
-        payload = json.loads(install.context_json(skills, agents))
+        payload = json.loads(routing.context_json(skills, agents))
         text = payload["hookSpecificOutput"]["additionalContext"]
         assert "laravel-developer" in text
 
@@ -90,7 +90,7 @@ class TestContext:
             "laravel-developer",
             "A sentence that would not fit a names-only budget at all well.",
         )
-        payload = json.loads(install.context_json(skills, agents))
+        payload = json.loads(routing.context_json(skills, agents))
         text = payload["hookSpecificOutput"]["additionalContext"]
         assert "would not fit a names-only budget" not in text
 
@@ -101,7 +101,7 @@ class TestContext:
         agents = tmp_path / "agents"
         make_skill(skills, "worker-role", "The worker role skill.")
         make_agent(agents, "worker-role", "The worker agent adapter.")
-        names = install._routing_names(skills, agents)
+        names = routing._routing_names(skills, agents)
         assert names.count("worker-role") == 1
 
     def test_omits_a_skill_that_is_not_installed(self, tmp_path: Path) -> None:
@@ -109,7 +109,7 @@ class TestContext:
         agents = tmp_path / "agents"
         skills.mkdir()
         agents.mkdir()
-        payload = json.loads(install.context_json(skills, agents))
+        payload = json.loads(routing.context_json(skills, agents))
         text = payload["hookSpecificOutput"]["additionalContext"]
         assert "laravel-developer" not in text
 
@@ -118,7 +118,7 @@ class TestContext:
         agents = tmp_path / "agents"
         skills.mkdir()
         make_agent(agents, "reviewer", "Reads a pull request before the Boss merges.")
-        payload = json.loads(install.context_json(skills, agents))
+        payload = json.loads(routing.context_json(skills, agents))
         text = payload["hookSpecificOutput"]["additionalContext"]
         assert "reviewer" in text
 
@@ -127,7 +127,7 @@ class TestContext:
     ) -> None:
         skills = tmp_path / "skills"
         agents = tmp_path / "agents"
-        payload = json.loads(install.context_json(skills, agents))
+        payload = json.loads(routing.context_json(skills, agents))
         text = payload["hookSpecificOutput"]["additionalContext"]
         assert "/build" in text
         assert "worker" in text.lower() or "Skill or Agent tool" in text
@@ -138,7 +138,7 @@ class TestContext:
         broken = skills / "broken"
         broken.mkdir(parents=True)
         (broken / "SKILL.md").write_bytes(b"\xff\xfe not valid utf-8 \x00")
-        text = install.context_json(skills, agents)
+        text = routing.context_json(skills, agents)
         payload = json.loads(text)
         assert "additionalContext" in payload["hookSpecificOutput"]
 
@@ -153,11 +153,11 @@ class TestContext:
         def boom(*_args, **_kwargs):
             raise ValueError("unexpected failure deep inside rendering")
 
-        monkeypatch.setattr(install, "render_context", boom)
-        text = install.context_json(skills, agents)
+        monkeypatch.setattr(routing, "render_context", boom)
+        text = routing.context_json(skills, agents)
         payload = json.loads(text)
         assert (
-            payload["hookSpecificOutput"]["additionalContext"] == install.ROUTING_RULE
+            payload["hookSpecificOutput"]["additionalContext"] == routing.ROUTING_RULE
         )
 
     def test_cli_context_still_exits_zero_when_render_context_raises(
@@ -166,7 +166,7 @@ class TestContext:
         def boom(*_args, **_kwargs):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(install, "render_context", boom)
+        monkeypatch.setattr(routing, "render_context", boom)
         code = install.main(
             [
                 "context",
@@ -179,14 +179,14 @@ class TestContext:
         assert code == 0
         payload = json.loads(capsys.readouterr().out)
         assert (
-            payload["hookSpecificOutput"]["additionalContext"] == install.ROUTING_RULE
+            payload["hookSpecificOutput"]["additionalContext"] == routing.ROUTING_RULE
         )
 
     def test_is_ascii_safe(self, tmp_path: Path) -> None:
         skills = tmp_path / "skills"
         agents = tmp_path / "agents"
         make_skill(skills, "alpha", "Uses an em dash \u2014 and other glyphs.")
-        text = install.context_json(skills, agents)
+        text = routing.context_json(skills, agents)
         text.encode("ascii")  # raises if not ASCII-safe
 
     def test_contains_no_absolute_path(self, tmp_path: Path) -> None:
@@ -194,7 +194,7 @@ class TestContext:
         agents = tmp_path / "agents"
         skills.mkdir()
         agents.mkdir()
-        text = install.context_json(skills, agents)
+        text = routing.context_json(skills, agents)
         assert str(tmp_path) not in text
 
     def test_cli_context_exits_zero_and_prints_json(
@@ -219,14 +219,14 @@ class TestTruncateSentence:
         it had been. The fix has to actually survive ``_scrub``, not just
         look right before it runs."""
         long_description = "A" * 200
-        truncated = install._truncate_sentence(long_description, limit=160)
+        truncated = routing._truncate_sentence(long_description, limit=160)
         assert truncated.endswith("...")
         assert len(truncated) == 160
-        scrubbed = install._scrub(truncated)
+        scrubbed = routing._scrub(truncated)
         assert scrubbed.endswith("...")
 
     def test_a_short_sentence_is_untouched(self) -> None:
-        assert install._truncate_sentence("Short.", limit=160) == "Short."
+        assert routing._truncate_sentence("Short.", limit=160) == "Short."
 
 
 class TestContextSizeBudget:
@@ -254,9 +254,9 @@ class TestContextSizeBudget:
             make_agent(
                 agents, f"role-{i}", "An agent adapter description, also realistic."
             )
-        text = install.render_context(skills, agents)
-        assert len(text) <= install.CONTEXT_CHAR_LIMIT
-        assert install.ROUTING_RULE in text
+        text = routing.render_context(skills, agents)
+        assert len(text) <= routing.CONTEXT_CHAR_LIMIT
+        assert routing.ROUTING_RULE in text
 
     def test_stays_under_the_cap_with_the_real_core_skills_and_real_extras(
         self, tmp_path: Path
@@ -273,9 +273,9 @@ class TestContextSizeBudget:
         install.install_agents(agents, skills, apply=True)
         install_extras.install_extras(skills, agents, apply=True)
 
-        text = install.render_context(skills, agents)
-        assert len(text) <= install.CONTEXT_CHAR_LIMIT
-        assert install.ROUTING_RULE in text
+        text = routing.render_context(skills, agents)
+        assert len(text) <= routing.CONTEXT_CHAR_LIMIT
+        assert routing.ROUTING_RULE in text
 
     def test_the_routing_rule_is_never_cut_even_with_hundreds_of_names(
         self, tmp_path: Path
@@ -284,9 +284,9 @@ class TestContextSizeBudget:
         agents = tmp_path / "agents"
         for i in range(400):
             make_skill(skills, f"skill-{i:04d}", "x")
-        text = install.render_context(skills, agents)
-        assert install.ROUTING_RULE in text
-        assert len(text) <= install.CONTEXT_CHAR_LIMIT
+        text = routing.render_context(skills, agents)
+        assert routing.ROUTING_RULE in text
+        assert len(text) <= routing.CONTEXT_CHAR_LIMIT
         assert "more, see drunken-install status" in text
 
 

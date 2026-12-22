@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from core import hook_registration, install
+from core import hook_registration, install, routing
 
 BARE_ROUTE = hook_registration.GUILD_ROUTE_FALLBACK  # "drunken-install route"
 
@@ -270,7 +270,7 @@ class TestRealisticPromptsFromTheLeadsFollowUp:
         self, extras_skills, category, lang, prompt, expected
     ) -> None:
         skills, agents = extras_skills
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         for name in expected:
             assert name in text, f"{category}/{lang}: expected {name!r} in {text!r}"
 
@@ -279,7 +279,7 @@ class TestRealisticPromptsFromTheLeadsFollowUp:
     )
     def test_negative_prompt_prints_nothing(self, extras_skills, prompt) -> None:
         skills, agents = extras_skills
-        assert install.route_text(prompt, skills, agents) == ""
+        assert routing.route_text(prompt, skills, agents) == ""
 
 
 class TestKeywordMatchingRules:
@@ -291,39 +291,39 @@ class TestKeywordMatchingRules:
 
     def test_build_does_not_trigger_ui(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("please build this feature", skills, agents)
+        text = routing.route_text("please build this feature", skills, agents)
         assert "universal-ui" not in text
         assert "universal-ux" not in text
 
     def test_required_does_not_trigger_ui(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("this field is required", skills, agents)
+        text = routing.route_text("this field is required", skills, agents)
         assert text == ""
 
     def test_print_does_not_trigger_review_via_pr(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("please print the report", skills, agents)
+        text = routing.route_text("please print the report", skills, agents)
         assert "reviewer" not in text
 
     def test_rapid_does_not_trigger_security_via_api(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("let's take a rapid approach here", skills, agents)
+        text = routing.route_text("let's take a rapid approach here", skills, agents)
         assert "secure-by-design" not in text
         assert "security-engineer" not in text
 
     def test_a_whole_word_ui_still_matches(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("please fix the UI on this page", skills, agents)
+        text = routing.route_text("please fix the UI on this page", skills, agents)
         assert "universal-ui" in text
 
     def test_a_whole_word_pr_still_matches(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("please merge this PR", skills, agents)
+        text = routing.route_text("please merge this PR", skills, agents)
         assert "reviewer" in text
 
     def test_tone_mark_variant_of_a_bug_keyword_matches(self, extras_skills) -> None:
         skills, agents = extras_skills
-        text = install.route_text("เจอบั๊กแล้ว", skills, agents)
+        text = routing.route_text("เจอบั๊กแล้ว", skills, agents)
         assert "build" in text
 
     def test_existing_page_inventory_does_not_trigger_ui_skills(
@@ -331,14 +331,14 @@ class TestKeywordMatchingRules:
     ) -> None:
         skills, agents = extras_skills
         prompt = "The page already exists; inventory its components and inputs."
-        assert install.route_text(prompt, skills, agents) == ""
+        assert routing.route_text(prompt, skills, agents) == ""
 
     def test_mentioning_a_test_does_not_trigger_test_planning(
         self, extras_skills
     ) -> None:
         skills, agents = extras_skills
         prompt = "I am testing whether the workflow works; do not write tests yet."
-        assert "test-strategy" not in install.route_text(prompt, skills, agents)
+        assert "test-strategy" not in routing.route_text(prompt, skills, agents)
 
 
 class TestRouteTextSdlcCoverage:
@@ -351,20 +351,20 @@ class TestRouteTextSdlcCoverage:
         self, core_skills, category, lang, prompt, expected
     ) -> None:
         skills, agents = core_skills
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         for name in expected:
             assert name in text, f"{category}/{lang}: expected {name!r} in {text!r}"
 
     def test_an_unmatched_prompt_prints_nothing(self, core_skills) -> None:
         skills, agents = core_skills
-        text = install.route_text("let's chat about the weather today", skills, agents)
+        text = routing.route_text("let's chat about the weather today", skills, agents)
         assert text == ""
 
     def test_a_vague_idea_prompt_prints_nothing(self, core_skills) -> None:
         """FINDING's own baseline case: a vague new-project idea must not be forced into an
         SDLC-step bucket it was never meant for."""
         skills, agents = core_skills
-        text = install.route_text(
+        text = routing.route_text(
             "I have an idea for an app, not sure where to start", skills, agents
         )
         assert text == ""
@@ -377,7 +377,7 @@ class TestRouteInstalledOnlyFilter:
         skills.mkdir()
         agents.mkdir()
         # design maps to ddd/system-design-rules/clean-architecture, none installed here.
-        text = install.route_text("help me design the architecture", skills, agents)
+        text = routing.route_text("help me design the architecture", skills, agents)
         assert text == ""
         assert "ddd" not in text
         assert "system-design-rules" not in text
@@ -387,7 +387,7 @@ class TestRouteInstalledOnlyFilter:
         agents = tmp_path / "agents"
         make_skill(skills, "ddd")
         agents.mkdir()
-        text = install.route_text(
+        text = routing.route_text(
             "help me design the architecture and data model", skills, agents
         )
         assert "ddd" in text
@@ -409,14 +409,14 @@ class TestRouteInstalledOnlyFilter:
         make_skill(skills, "some-other-skill-entirely")
 
         calls: list[str] = []
-        original = install._routing_names
+        original = routing._routing_names
 
         def spy(*args: object, **kwargs: object):
             calls.append("called")
             return original(*args, **kwargs)  # type: ignore[arg-type]
 
-        monkeypatch.setattr(install, "_routing_names", spy)
-        text = install.route_text("please review this pull request", skills, agents)
+        monkeypatch.setattr(routing, "_routing_names", spy)
+        text = routing.route_text("please review this pull request", skills, agents)
         assert "reviewer" in text
         assert calls == [], (
             "route_text must check only the matched candidate names' own existence, not "
@@ -437,7 +437,7 @@ class TestRouteInstalledOnlyFilter:
         agents.mkdir()
 
         start = time.monotonic()
-        text = install.route_text("please review this pull request", skills, agents)
+        text = routing.route_text("please review this pull request", skills, agents)
         elapsed = time.monotonic() - start
 
         assert "reviewer" in text
@@ -450,19 +450,19 @@ class TestRouteOutputShape:
     def test_output_stays_under_the_character_cap(self, core_skills) -> None:
         skills, agents = core_skills
         for _category, _lang, prompt, _expected in SDLC_CASES:
-            text = install.route_text(prompt, skills, agents)
+            text = routing.route_text(prompt, skills, agents)
             assert len(text) < 600, f"{prompt!r} -> {len(text)} chars"
 
     def test_route_json_is_the_user_prompt_submit_shape(self, core_skills) -> None:
         skills, agents = core_skills
-        out = install.route_json("please review this pull request", skills, agents)
+        out = routing.route_json("please review this pull request", skills, agents)
         payload = json.loads(out)
         assert payload["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
         assert "reviewer" in payload["hookSpecificOutput"]["additionalContext"]
 
     def test_route_json_is_empty_string_on_no_match(self, core_skills) -> None:
         skills, agents = core_skills
-        out = install.route_json("let's chat about the weather today", skills, agents)
+        out = routing.route_json("let's chat about the weather today", skills, agents)
         assert out == ""
 
     def test_route_json_never_raises_on_a_broken_table(
@@ -473,9 +473,9 @@ class TestRouteOutputShape:
         def boom(*_a, **_k):
             raise ValueError("boom")
 
-        monkeypatch.setattr(install, "_load_route_table", boom)
+        monkeypatch.setattr(routing, "_load_route_table", boom)
         assert (
-            install.route_json("please review this pull request", skills, agents) == ""
+            routing.route_json("please review this pull request", skills, agents) == ""
         )
 
 
@@ -556,7 +556,7 @@ class TestPromptFromStdinIsBounded:
         import io
 
         seen: list[int] = []
-        real_stringio = io.StringIO("x" * (2 * install._ROUTE_STDIN_CAP))
+        real_stringio = io.StringIO("x" * (2 * routing._ROUTE_STDIN_CAP))
         original_read = real_stringio.read
 
         def spy_read(size=-1):  # noqa: ANN001 - mirrors io.StringIO.read's own signature
@@ -567,7 +567,7 @@ class TestPromptFromStdinIsBounded:
         monkeypatch.setattr(sys, "stdin", real_stringio)
         install._prompt_from_stdin()
         assert seen, "stdin.read was never called"
-        assert all(0 < n <= install._ROUTE_STDIN_CAP for n in seen), seen
+        assert all(0 < n <= routing._ROUTE_STDIN_CAP for n in seen), seen
 
 
 class TestRouteHook:
@@ -748,7 +748,7 @@ class TestVerifyRouteHookCommand:
         skills = Path(__file__).resolve().parent.parent / "skills"
         agents = Path(__file__).resolve().parent.parent / "agents"
         script = (
-            "import json,sys; sys.path.insert(0, 'src'); from core import install as i; "
+            "import json,sys; sys.path.insert(0, 'src'); from core import routing as i; "
             f"print(i.route_json(json.load(sys.stdin).get('prompt',''), r'{skills}', r'{agents}'))"
         )
         command = f'"{sys.executable}" -c "{script}"'
@@ -858,7 +858,7 @@ class TestRouterPrecisionDG521:
     def test_pasted_doctor_log_nominates_nothing(self, extras_skills) -> None:
         skills, agents = extras_skills
         log_text = (FIXTURES_DIR / "pasted_doctor_log.txt").read_text(encoding="utf-8")
-        text = install.route_text(log_text, skills, agents)
+        text = routing.route_text(log_text, skills, agents)
         assert text == "", f"a pasted doctor log must nominate nothing, got {text!r}"
 
     def test_quoted_block_nominates_nothing(self, extras_skills) -> None:
@@ -867,7 +867,7 @@ class TestRouterPrecisionDG521:
             "> please review this pull request and check the security of this endpoint\n"
             "> also add a unit test for it"
         )
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"a fully-quoted prompt must nominate nothing, got {text!r}"
 
     def test_fenced_code_block_is_ignored(self, extras_skills) -> None:
@@ -875,7 +875,7 @@ class TestRouterPrecisionDG521:
         prompt = (
             "```\ndef test_login():\n    assert check_password(token) is True\n```\n"
         )
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"fenced code must not be matched, got {text!r}"
 
     def test_pasted_content_block_is_ignored(self, extras_skills) -> None:
@@ -885,7 +885,7 @@ class TestRouterPrecisionDG521:
             "security token endpoint test review deploy documentation\n"
             "</pasted_content>"
         )
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"a pasted_content block must not be matched, got {text!r}"
 
     def test_at_most_two_categories_are_ever_selected(self) -> None:
@@ -893,10 +893,10 @@ class TestRouterPrecisionDG521:
             "please implement this new feature, fix the bug, review this pull request, "
             "write the documentation, and deploy to production"
         )
-        table = install._load_route_table()
-        matches = install._category_matches(prompt, table)
+        table = routing._load_route_table()
+        matches = routing._category_matches(prompt, table)
         assert len(matches) >= 3, "fixture prompt must tempt more than 2 categories"
-        names = install._matched_names(prompt, table)
+        names = routing._matched_names(prompt, table)
         assert len(names) <= 5
 
     def test_five_name_cap_actually_trims_when_two_categories_combine_past_it(
@@ -904,18 +904,18 @@ class TestRouterPrecisionDG521:
     ) -> None:
         skills, agents = extras_skills
         prompt = "check the security of this login form and the endpoint token"
-        table = install._load_route_table()
+        table = routing._load_route_table()
         # The live routing rows now keep UI and UX separate and name fewer tools per category.
         # Add two synthetic candidates locally so this test still exercises the generic five-name
         # cap rather than relying on unnecessary real recommendations.
         ui_row = next(row for row in table if row.get("category") == "ui_ux")
         ui_row["names"].extend(["synthetic-a", "synthetic-b"])
-        matches = install._category_matches(prompt, table)
+        matches = routing._category_matches(prompt, table)
         uncapped = {n for _h, _p, _c, names in matches[:2] for n in names}
         assert len(uncapped) > 5, "fixture must actually tempt more than 5 names"
-        names = install._matched_names(prompt, table)
+        names = routing._matched_names(prompt, table)
         assert len(names) <= 5
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert len(text) <= 600
 
     def test_long_prose_paragraph_mentioning_tests_and_security_stays_bounded(
@@ -929,16 +929,16 @@ class TestRouterPrecisionDG521:
             "and the authentication flow, and agreed the security posture across several "
             "endpoints needs another look before the next release ships out the door."
         )
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert len(text) <= 600
-        names = install._matched_names(prompt, install._load_route_table())
+        names = routing._matched_names(prompt, routing._load_route_table())
         assert len(names) <= 5
 
     def test_worker_and_reviewer_come_out_as_agent_build_as_skill(
         self, role_and_skill_fixture
     ) -> None:
         skills, agents = role_and_skill_fixture
-        text = install.route_text(
+        text = routing.route_text(
             "please implement this new feature and fix the bug", skills, agents
         )
         assert "worker" in text
@@ -949,7 +949,7 @@ class TestRouterPrecisionDG521:
 
     def test_manager_role_also_comes_out_as_agent(self, role_and_skill_fixture) -> None:
         skills, agents = role_and_skill_fixture
-        text = install.route_text(
+        text = routing.route_text(
             "help me plan and break down the requirements", skills, agents
         )
         if "manager" in text:
@@ -1003,7 +1003,7 @@ class TestTicketFlowRoutesToTheWorkerAgentDG521FollowUp:
         self, role_and_skill_fixture, case_id, prompt
     ) -> None:
         skills, agents = role_and_skill_fixture
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert "worker" in text, f"{case_id}: expected worker in {text!r}"
         assert "build" in text, f"{case_id}: expected build in {text!r}"
         assert "Agent tool" in text
@@ -1019,7 +1019,7 @@ class TestTicketFlowRoutesToTheWorkerAgentDG521FollowUp:
         self, role_and_skill_fixture, case_id, prompt
     ) -> None:
         skills, agents = role_and_skill_fixture
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"{case_id}: expected nothing, got {text!r}"
 
     def test_review_category_keywords_are_unchanged(
@@ -1034,7 +1034,7 @@ class TestTicketFlowRoutesToTheWorkerAgentDG521FollowUp:
             "please review this pull request",
             "a quick code review please",
         ):
-            text = install.route_text(prompt, skills, agents)
+            text = routing.route_text(prompt, skills, agents)
             assert "reviewer" in text, f"{prompt!r} -> {text!r}"
 
     def test_caps_still_hold_for_the_long_ticket_prompt(
@@ -1045,17 +1045,17 @@ class TestTicketFlowRoutesToTheWorkerAgentDG521FollowUp:
             "มี ticket ALPHA-12 ให้ทำ: เพิ่มส่วนลด 10% เมื่อซื้อตั้งแต่ 10 ชิ้นขึ้นไปใน "
             "pricing.py มีเทสด้วย ช่วยลงมือทำจนเสร็จ"
         )
-        table = install._load_route_table()
-        names = install._matched_names(prompt, table)
+        table = routing._load_route_table()
+        names = routing._matched_names(prompt, table)
         assert len(names) <= 5
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert len(text) <= 600
         assert "worker" in text
 
 
 class TestStripBeforeWindowDG521ReviewRound2:
     """DG-521 review round 2, HIGH: the 400-character window used to be applied to the *raw*
-    prompt before :func:`install._strip_noise` ran, so a pasted log (noise) followed by a real
+    prompt before :func:`routing._strip_noise` ran, so a pasted log (noise) followed by a real
     request past character 400 never reached the real text at all -- strip first, then window."""
 
     def test_pasted_log_plus_trailing_ticket_request_routes_to_build_and_worker(
@@ -1064,7 +1064,7 @@ class TestStripBeforeWindowDG521ReviewRound2:
         skills, agents = role_and_skill_fixture
         log_text = (FIXTURES_DIR / "pasted_doctor_log.txt").read_text(encoding="utf-8")
         prompt = log_text + "\nทำ ticket ALPHA-12 ให้หน่อย"
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert "worker" in text, f"expected worker in {text!r}"
         assert "build" in text, f"expected build in {text!r}"
 
@@ -1074,7 +1074,7 @@ class TestStripBeforeWindowDG521ReviewRound2:
         skills, agents = role_and_skill_fixture
         log_text = (FIXTURES_DIR / "pasted_doctor_log.txt").read_text(encoding="utf-8")
         prompt = log_text + "\nช่วยรีวิว PR นี้"
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert "reviewer" in text, f"expected reviewer in {text!r}"
 
     def test_a_request_within_400_chars_after_stripping_is_detected(
@@ -1087,7 +1087,7 @@ class TestStripBeforeWindowDG521ReviewRound2:
         preamble = "x" * 380
         prompt = preamble + "ทำ ticket ALPHA-12"
         assert len(prompt) <= 400, "fixture must actually land inside the window"
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert "worker" in text, f"expected worker in {text!r}"
 
     def test_a_request_buried_past_400_chars_of_real_text_is_not_detected(
@@ -1099,7 +1099,7 @@ class TestStripBeforeWindowDG521ReviewRound2:
         skills, agents = role_and_skill_fixture
         preamble = "x" * 600
         prompt = preamble + "ทำ ticket ALPHA-12 ให้หน่อย"
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"expected nothing (documented limit), got {text!r}"
 
 
@@ -1125,14 +1125,14 @@ class TestTicketKeyRequiresAJiraLookingShapeDG521ReviewRound2:
         self, role_and_skill_fixture, case_id, prompt
     ) -> None:
         skills, agents = role_and_skill_fixture
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"{case_id}: expected nothing, got {text!r}"
 
     def test_an_uppercase_project_key_is_still_accepted(self) -> None:
-        assert install._contains_ticket_key("please fix ALPHA-12 today") is True
+        assert routing._contains_ticket_key("please fix ALPHA-12 today") is True
 
     def test_a_stoplisted_lowercase_token_is_rejected(self) -> None:
-        assert install._contains_ticket_key("fix utf-8 encoding") is False
+        assert routing._contains_ticket_key("fix utf-8 encoding") is False
 
 
 BARE_WORK_WORD_NEGATIVES = [
@@ -1156,17 +1156,17 @@ class TestBarePlanAndArchitectureNeedAWorkWordDG521ReviewRound2:
         self, core_skills, case_id, prompt
     ) -> None:
         skills, agents = core_skills
-        text = install.route_text(prompt, skills, agents)
+        text = routing.route_text(prompt, skills, agents)
         assert text == "", f"{case_id}: expected nothing, got {text!r}"
 
     def test_plan_with_a_work_noun_still_matches(self, core_skills) -> None:
         skills, agents = core_skills
-        text = install.route_text("let's plan the next feature", skills, agents)
+        text = routing.route_text("let's plan the next feature", skills, agents)
         assert "prd" in text
 
     def test_architecture_with_a_work_verb_still_matches(self, core_skills) -> None:
         skills, agents = core_skills
-        text = install.route_text(
+        text = routing.route_text(
             "let's review the architecture of this service", skills, agents
         )
         assert "ddd" in text
@@ -1184,5 +1184,5 @@ class TestBarePlanAndArchitectureNeedAWorkWordDG521ReviewRound2:
             ("ช่วยวางแผนและแตกงานโปรเจกต์นี้หน่อย", "prd"),
         ]
         for prompt, expected in cases:
-            text = install.route_text(prompt, skills, agents)
+            text = routing.route_text(prompt, skills, agents)
             assert expected in text, f"{prompt!r} -> {text!r}"

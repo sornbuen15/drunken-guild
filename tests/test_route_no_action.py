@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from core import install
+from core import routing
 
 ROUTING = Path(__file__).resolve().parent / "routing"
 ROLES = {"worker", "reviewer", "manager"}
@@ -31,7 +31,7 @@ def installed(tmp_path_factory):
     root = tmp_path_factory.mktemp("route")
     skills, agents = root / "skills", root / "agents"
     agents.mkdir(parents=True)
-    names = {n for row in install._load_route_table() for n in row.get("names", [])}
+    names = {n for row in routing._load_route_table() for n in row.get("names", [])}
     assert {"build", "worker"} <= names
     for name in names:
         (skills / name).mkdir(parents=True)
@@ -68,7 +68,7 @@ def test_the_data_still_has_cases_to_check() -> None:
 
 @pytest.mark.parametrize("scenario", NO_AUTHORITY, ids=lambda s: s["id"])
 def test_no_authority_gets_no_build_or_worker(installed, scenario) -> None:
-    text = install.route_text(scenario["request"], *installed)
+    text = routing.route_text(scenario["request"], *installed)
     assert not ACTION.search(text), f"{scenario['id']}: {text!r}"
 
 
@@ -76,7 +76,7 @@ def test_no_authority_gets_no_build_or_worker(installed, scenario) -> None:
 def test_a_scenario_routed_elsewhere_gets_no_build_or_worker(
     installed, scenario
 ) -> None:
-    text = install.route_text(scenario["request"], *installed)
+    text = routing.route_text(scenario["request"], *installed)
     assert not ACTION.search(text), f"{scenario['request']!r}: {text!r}"
 
 
@@ -96,7 +96,7 @@ QUESTIONS = [
 
 @pytest.mark.parametrize("prompt", QUESTIONS)
 def test_a_question_or_analysis_gets_no_build_or_worker(installed, prompt) -> None:
-    text = install.route_text(prompt, *installed)
+    text = routing.route_text(prompt, *installed)
     assert not ACTION.search(text), f"{prompt!r}: {text!r}"
 
 
@@ -110,42 +110,42 @@ REQUESTS = [
 
 @pytest.mark.parametrize(("prompt", "name"), REQUESTS)
 def test_a_plain_request_still_gets_build(installed, prompt, name) -> None:
-    assert name in install.route_text(prompt, *installed)
+    assert name in routing.route_text(prompt, *installed)
 
 
 @pytest.mark.parametrize("prompt", [p for p, _ in REQUESTS] + QUESTIONS)
 def test_the_hook_output_never_orders(installed, prompt) -> None:
-    out = install.route_json(prompt, *installed)
+    out = routing.route_json(prompt, *installed)
     assert "Do this first" not in out
     assert "follow what it says" not in out
 
 
 def test_the_suggestion_says_it_is_one(installed) -> None:
-    text = install.route_text("Please implement this new feature.", *installed)
+    text = routing.route_text("Please implement this new feature.", *installed)
     assert "suggestion" in text.lower()
-    assert len(text) <= install.ROUTE_PROMPT_CHAR_LIMIT
+    assert len(text) <= routing.ROUTE_PROMPT_CHAR_LIMIT
 
 
 def test_a_question_mark_alone_is_a_question(installed) -> None:
     prompt = "This bug in the login page, still broken after DG-12?"
-    assert not ACTION.search(install.route_text(prompt, *installed))
+    assert not ACTION.search(routing.route_text(prompt, *installed))
 
 
 def test_an_unreadable_marker_file_says_less(installed, monkeypatch) -> None:
-    monkeypatch.setattr(install, "_load_no_action", lambda: None)
+    monkeypatch.setattr(routing, "_load_no_action", lambda: None)
     assert not ACTION.search(
-        install.route_text("Please implement this new feature.", *installed)
+        routing.route_text("Please implement this new feature.", *installed)
     )
 
 
 def test_build_and_worker_are_dropped_even_if_the_file_forgets_one(
     installed, monkeypatch
 ) -> None:
-    data = install._load_no_action()
+    data = routing._load_no_action()
     assert data is not None
-    monkeypatch.setattr(install, "_load_no_action", lambda: {**data, "drop": []})
+    monkeypatch.setattr(routing, "_load_no_action", lambda: {**data, "drop": []})
     assert not ACTION.search(
-        install.route_text("How would you fix this bug?", *installed)
+        routing.route_text("How would you fix this bug?", *installed)
     )
 
 
@@ -162,11 +162,11 @@ NOT_QUESTIONS = [
 
 @pytest.mark.parametrize("prompt", NOT_QUESTIONS)
 def test_an_action_request_is_not_read_as_a_question(installed, prompt) -> None:
-    assert ACTION.search(install.route_text(prompt, *installed)), prompt
+    assert ACTION.search(routing.route_text(prompt, *installed)), prompt
 
 
 @pytest.mark.parametrize("prompt", ["แก้ DG-12 ได้มั๊ย", "บั๊กนี้แก้ได้มัย"])
 def test_spelling_variants_of_the_thai_particle_are_questions(
     installed, prompt
 ) -> None:
-    assert not ACTION.search(install.route_text(prompt, *installed))
+    assert not ACTION.search(routing.route_text(prompt, *installed))

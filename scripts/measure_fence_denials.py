@@ -26,7 +26,7 @@ from typing import Any, Iterator
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from core import hook, install  # noqa: E402
+from core import hook, routing  # noqa: E402
 from core import permission_rules as pr  # noqa: E402
 
 REASONS = {
@@ -143,7 +143,7 @@ def measure(root: Path, repo: Path) -> tuple[dict[str, Any], dict[str, list[str]
             if text is None:
                 continue
             counts["prompts"] += 1
-            suggestion = install.route_text(text, skills, agents)
+            suggestion = routing.route_text(text, skills, agents)
             if suggestion:
                 counts["prompts_with_suggestion"] += 1
                 samples["route"].append(f"{text[:400]!r} -> {suggestion}")
