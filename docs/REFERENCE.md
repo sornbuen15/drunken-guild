@@ -66,7 +66,7 @@ Needs [`uv`](https://docs.astral.sh/uv/) and Git. One install gives you the comm
 and agents, which travel inside the package:
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.1.3   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.0   # pick the tag you want
 drunken-install all                                                       # → ~/.claude/skills and ~/.claude/agents
 ```
 
@@ -76,7 +76,7 @@ rewrites only files whose bytes differ, and never writes through a link. Add `--
 To update, install the newer tag and say what changed *before* applying it:
 
 ```bash
-uv tool install --force git+https://github.com/sornbuen15/drunken-guild@v2.1.3
+uv tool install --force git+https://github.com/sornbuen15/drunken-guild@v2.2.0
 drunken-install status      # what an update would change + the changelog entry; writes nothing
 drunken-install all         # apply it
 ```
@@ -226,7 +226,7 @@ The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING
 The usual way — from a release tag, no clone (needs `uv` and Git):
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.1.3   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.0   # pick the tag you want
 drunken-install all                                                       # → ~/.claude/skills and ~/.claude/agents
 drunken-install status                                                    # later: what an update would change
 ```
