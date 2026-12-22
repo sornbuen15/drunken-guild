@@ -10,7 +10,7 @@ notification. What is left is the part that was never about asking anyone.
 first step of the old order — evaluated before away mode, before
 ``bypassPermissions``, before anything — precisely because a remote 👍 must not
 be able to authorise ``rm -rf``. With the remote half gone, the floor is the
-whole of this package, and it answers the same three questions it always did:
+whole of this package, and it answers these questions, in this order:
 
 1. Does a deny rule match this call? Then ``deny``, whatever the mode. The
    secret floor (credential files and the commands that print a secret,
@@ -20,30 +20,13 @@ whole of this package, and it answers the same three questions it always did:
 2. Can this call be read at all? A ``Bash`` with no command and a ``Read`` with
    no path match *no* rule — deny rules included — so they are refused rather
    than waved past the floor they were meant to hit (DG-321).
-3. Would this call skip or disable the git hooks themselves (DG-465) —
-   ``--no-verify`` and its ``-n`` spelling on commit, ``git -c
-   core.hooksPath=…`` or ``git config core.hooksPath``, ``SKIP=`` /
-   ``DRUNKEN_NO_REGISTERED_PROJECTS=`` on a git command, ``pre-commit
-   uninstall``, or removing, moving, chmod-ing or editing ``.git/hooks``
-   directly? A settings.json rule matches a command by prefix and never sees
-   a flag mid-command, so this one is hardcoded instead, in
-   :mod:`core.hook_bypass` — everything that reads ``--no-verify``, ``SKIP=``,
-   ``core.hooksPath``, a bypassing alias, ``pre-commit uninstall`` and an
-   ``export`` that outlives its own segment, and the ``_bypasses_hook_floor*``
-   functions this file calls into. Once a ``cd`` has put the shell *inside*
-   the hooks dir, the same rule also catches a bare redirect or writer with no
-   verb on the list and no ``.git/hooks`` text left to match (DG-476) —
-   ``echo x > pre-commit`` needs neither once cwd is already there. Every
-   agent works in a *linked* worktree (DG-288), where ``.git`` is a file and
-   the real hooks dir is the main repository's own — DG-482 widens "names the
-   hooks dir" past the literal ``.git/hooks`` text to the
-   ``.git/worktrees/<name>/hooks`` shape, the repository's actual hooks dir
-   resolved once via git itself (which already honours ``core.hooksPath``),
-   ``core.hooksPath`` read directly, and a ``$(git rev-parse --git-path
-   hooks)`` substitution named as a mutating target, read as text and never
-   evaluated. What that directory *is*, and how it is resolved through git,
-   is :mod:`core.hooks_dir`'s own — :mod:`core.hook_bypass` asks it whether a
-   given command or edit touches it.
+3. Would this call skip or disable the git hooks? :mod:`core.hook_bypass` reads
+   the command; :mod:`core.hooks_dir` knows which directory holds the hooks. A
+   settings.json rule matches a command by prefix and never sees a flag
+   mid-command, so this one is built in.
+4. Would it change an installed guild file, merge, push to a protected branch,
+   destroy work, or feed Python its program on stdin?
+   :mod:`core.guild_files` and :mod:`core.hook_fences` answer.
 
 Everything else gets **silence**, which is not the same as ``allow``. Exit 0
 with no ``permissionDecision`` means "no opinion", and the harness carries on
@@ -122,26 +105,6 @@ GUILD_FILE = (
     "Blocked by drunken-hook: this file is an installed guild skill or agent under "
     "~/.claude/ (DG-578). Guild rules change in the drunken-guild repository and "
     "reach this machine by reinstalling, never by editing the installed copy."
-)
-
-HOOK_FLOOR_BYPASS = (
-    "Blocked by the hook floor itself, not by a settings.json rule: this call "
-    "would skip or disable the git hooks (--no-verify, SKIP=, core.hooksPath, "
-    "pre-commit uninstall, or removing/editing .git/hooks). Nothing overrides "
-    "this one — raise it with the Boss directly if it genuinely needs to happen."
-)
-
-#: Distinct from :data:`HOOK_FLOOR_BYPASS`: this command was not read down
-#: to its innermost layer at all, so the floor has no opinion on whether it
-#: actually skips a hook -- only that it could not finish checking in the
-#: room it allows itself, and a partial read that found nothing denying is
-#: not the same thing as one that denies nothing.
-UNWRAP_BUDGET_EXCEEDED = (
-    "Blocked by the hook floor itself, not by a settings.json rule: this "
-    "command is nested behind more wrapper layers than the floor unwraps "
-    "before giving up, so its innermost command was never actually read. "
-    "Nothing overrides this one — raise it with the Boss directly if it "
-    "genuinely needs this many layers, or rewrite it with fewer."
 )
 
 #: The largest Bash/PowerShell command text this floor scans in full.
@@ -280,7 +243,7 @@ def _decide_call(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     try:
         return _decide_other_readings(payload, rules, tool_name, tool_input)
     except shell_text.TooDeep:
-        return Decision("deny", UNWRAP_BUDGET_EXCEEDED)
+        return Decision("deny", hook_bypass.UNWRAP_BUDGET_EXCEEDED)
 
 
 def _decide_other_readings(
@@ -300,7 +263,7 @@ def _decide_other_readings(
             if text in read:
                 continue
             if len(read) > _MAX_READINGS:
-                return Decision("deny", UNWRAP_BUDGET_EXCEEDED)
+                return Decision("deny", hook_bypass.UNWRAP_BUDGET_EXCEEDED)
             read.add(text)
             pending.append(text)
             other = _decide_one(

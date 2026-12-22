@@ -216,7 +216,7 @@ def _push_or_merge_operator(
     and gets dropped by this function's own final filter
     (``if seg.strip()``). The operator that led into that dropped segment
     used to be lost outright, overwritten by whichever operator came next --
-    so a caller like :func:`~core.hook._bypasses_hook_floor_bash`, which
+    so a caller like :func:`~core.hook_bypass._bypasses_hook_floor_bash`, which
     needs to know "a subshell just closed here" to stop treating `cwd` as
     the hooks dir, had nothing to read that from. Concatenating onto
     *operator* instead of overwriting it, but only when *current* is truly

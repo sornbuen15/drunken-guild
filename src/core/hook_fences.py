@@ -414,7 +414,7 @@ def decode_ansi_c_quotes(command: str) -> str:
     :func:`core.permission_rules.segments_with_leading_operator` already
     tracks, and only reads ``$'`` as ANSI-C quoting where no quote is open
     at that position -- exactly where a real shell would read one. Public:
-    :func:`core.hook._bypasses_hook_floor` and this module's own
+    :func:`core.hook_bypass._bypasses_hook_floor` and this module's own
     :func:`_segments`/:func:`inner_lines` run it, each checking the raw
     text and this decoded form *both* and denying if either does: a decode
     this function does not yet model is a no-op, never a reason to stop

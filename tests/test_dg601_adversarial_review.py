@@ -72,7 +72,7 @@ def test_r1_ansi_c_decode_does_not_swallow_an_already_quoted_dollar_quote(
 ) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 def test_r1_decode_is_a_no_op_when_the_dollar_quote_is_already_inside_a_quote() -> None:
@@ -148,7 +148,7 @@ B1_SHORT_CLUSTER_BYPASSES = [
 def test_b1_short_cluster_denies_no_verify_letter_by_letter(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # Removing the bare-`-n`-after-`commit` branch inside
@@ -157,7 +157,7 @@ def test_b1_short_cluster_denies_no_verify_letter_by_letter(command: str) -> Non
 def test_mutation_m1_bare_dash_n_in_an_alias_body_is_denied() -> None:
     decision = _decide("git config alias.ci 'commit -n'")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B3: the git program is found by basename, not the literal token
@@ -174,13 +174,13 @@ B3_GIT_PROGRAM_SPELLINGS = [
 def test_b3_git_program_recognised_by_basename(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 def test_b3_powershell_call_operator_with_git_exe() -> None:
     decision = _decide("& git.exe commit --no-verify -m x", tool="PowerShell")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B4: --config-env/--attr-source consume a separate value, so the
@@ -196,7 +196,7 @@ B4_GIT_GLOBAL_OPTIONS = [
 def test_b4_config_env_and_attr_source_consume_their_value(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B5: a subcommand this floor does not recognise as git's own gets the
@@ -213,7 +213,7 @@ B5_ALIAS_INVOCATION_BYPASSES = [
 def test_b5_alias_invocation_with_no_verify_is_denied(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # Removing the ``tok.startswith("-c") and len(tok) > 2`` branch inside
@@ -222,7 +222,7 @@ def test_b5_alias_invocation_with_no_verify_is_denied(command: str) -> None:
 def test_mutation_m2_glued_dash_c_alias_assignment_is_denied() -> None:
     decision = _decide("git -calias.ci='commit --no-verify' ci -m x")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 def test_b5_an_unrecognised_subcommand_with_no_bypass_flag_stays_allowed() -> None:
@@ -248,7 +248,7 @@ B7_WRAPPED_EXPORT_BYPASSES = [
 def test_b7_export_tracking_runs_on_every_wrapped_inner_line(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # Narrowing ``_GIT_CONFIG_ENV_KEY`` to match only ``GIT_CONFIG_KEY_0`` must
@@ -262,7 +262,7 @@ def test_mutation_m4_git_config_key_any_index_denies() -> None:
     )
     decision = _decide(command)
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # Dropping the ``-x``-cluster gate inside
@@ -279,7 +279,7 @@ def test_mutation_m5_declare_without_dash_x_stays_allowed() -> None:
 def test_mutation_m3_printf_is_read_as_a_pipe_producer() -> None:
     decision = _decide("printf '%s\\n' --no-verify | xargs git commit -m x")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # Mutation "B3 basename": dropping the basename/`.exe` normalisation (back
@@ -318,7 +318,7 @@ PRECOMMIT_WRAPPER_BYPASSES = [
 def test_precommit_uninstall_found_behind_a_wrapper_flag_value(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # Reaching ``pre-commit uninstall`` through ``python -m pre_commit`` must
@@ -338,7 +338,7 @@ def test_mutation_n10_python_dash_m_pre_commit_uninstall_is_denied(
 ) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # PowerShell backslash paths to git.exe must deny the same way a forward
@@ -357,7 +357,7 @@ POWERSHELL_BACKSLASH_GIT_PATHS = [
 def test_powershell_backslash_path_to_git_exe_is_denied(command: str) -> None:
     decision = _decide(command, tool="PowerShell")
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # A command line can define more than one ``-c alias....`` on git's own
@@ -366,7 +366,7 @@ def test_powershell_backslash_path_to_git_exe_is_denied(command: str) -> None:
 def test_second_dash_c_alias_assignment_on_the_same_line_is_denied() -> None:
     decision = _decide("git -c alias.x=status -c alias.ci='commit --no-verify' ci -m x")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- git is only read as the program being run when it is actually in
@@ -409,7 +409,7 @@ def test_mutation_n1_decoded_text_needed_raw_alone_misses_it() -> None:
     ``hook_fences._variants`` must turn this red."""
     decision = _decide("git commit -m x $'--no-verify'")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 def test_mutation_n1_raw_text_needed_decoded_alone_misses_it() -> None:
@@ -424,7 +424,7 @@ def test_mutation_n1_raw_text_needed_decoded_alone_misses_it() -> None:
     the decoded text from ``hook_fences._variants`` must turn this red."""
     decision = _decide("git commit -m $'it\\'s --no-verify fine'")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- N3: --attr-source takes a separate value the same way --config-env
@@ -432,7 +432,7 @@ def test_mutation_n1_raw_text_needed_decoded_alone_misses_it() -> None:
 def test_mutation_n3_attr_source_value_spelled_like_a_subcommand() -> None:
     decision = _decide("git --attr-source log commit --no-verify")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- N9: a hooks-dir substitution with part of its own text spelled out
@@ -442,7 +442,7 @@ def test_mutation_n3_attr_source_value_spelled_like_a_subcommand() -> None:
 def test_mutation_n9_hooks_dir_target_hidden_in_ansi_c_quoting() -> None:
     decision = _decide("rm -rf $(git rev-parse --git-path $'\\x68ooks')")
     assert decision.permission == "deny"
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- Must stay allowed: a corpus of ordinary, legitimate commands (120
@@ -1780,12 +1780,12 @@ def test_unwrap_budget_exceeded_gets_its_own_reason(
     hooks", a claim the floor is in no position to make about a command it
     never actually finished reading. `UNWRAP_BUDGET_EXCEEDED` says the
     narrower, accurate thing instead."""
-    assert _decide(_THREE_LAYERS_OF_EVAL).reason == hook.HOOK_FLOOR_BYPASS
+    assert _decide(_THREE_LAYERS_OF_EVAL).reason == hook_bypass.HOOK_FLOOR_BYPASS
     monkeypatch.setattr(hook_fences, "_MAX_UNWRAP", 2)
     decision = _decide(_THREE_LAYERS_OF_EVAL)
     assert decision.permission == "deny"
-    assert decision.reason == hook.UNWRAP_BUDGET_EXCEEDED
-    assert decision.reason != hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.UNWRAP_BUDGET_EXCEEDED
+    assert decision.reason != hook_bypass.HOOK_FLOOR_BYPASS
 
 
 def test_command_past_the_length_cap_in_bytes_but_not_characters_is_denied() -> None:

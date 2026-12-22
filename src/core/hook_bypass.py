@@ -26,12 +26,6 @@ from typing import Any, Final, Optional
 from . import hook_fences, hook_floor_original_checks, hooks_dir
 from . import permission_rules as pr
 
-#: The same text as :data:`core.hook.HOOK_FLOOR_BYPASS` -- :func:`_bypasses_hook_floor`
-#: is the one place that decides between this and :data:`UNWRAP_BUDGET_EXCEEDED`, and
-#: :mod:`core.hook` also returns this literal text on its own (unwrap-depth-independent)
-#: path, so a shared import would run in a circle: :mod:`core.hook` already imports this
-#: module for :func:`_bypasses_hook_floor` itself. Kept identical by hand; a change to one
-#: without the other changes what a caller sees for the same denial.
 HOOK_FLOOR_BYPASS = (
     "Blocked by the hook floor itself, not by a settings.json rule: this call "
     "would skip or disable the git hooks (--no-verify, SKIP=, core.hooksPath, "
@@ -39,9 +33,11 @@ HOOK_FLOOR_BYPASS = (
     "this one — raise it with the Boss directly if it genuinely needs to happen."
 )
 
-#: The same text as :data:`core.hook.UNWRAP_BUDGET_EXCEEDED` -- see the note on
-#: :data:`HOOK_FLOOR_BYPASS` above; :mod:`core.hook` needs its own copy of this one too,
-#: for the wrapper-depth check in :func:`core.hook._decide_other_readings`.
+#: Distinct from :data:`HOOK_FLOOR_BYPASS`: this command was not read down
+#: to its innermost layer at all, so the floor has no opinion on whether it
+#: actually skips a hook -- only that it could not finish checking in the
+#: room it allows itself, and a partial read that found nothing denying is
+#: not the same thing as one that denies nothing.
 UNWRAP_BUDGET_EXCEEDED = (
     "Blocked by the hook floor itself, not by a settings.json rule: this "
     "command is nested behind more wrapper layers than the floor unwraps "
