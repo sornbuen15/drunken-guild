@@ -180,6 +180,7 @@ gaps below are accepted: no spelling rule is added for them. Measured on 2026-12
 | A credential program not on the list | `vault kv get`, `kubectl get secret`, `gcloud auth print-access-token`; a variable printed by `printenv` when the shell already holds it | the harness's own prompt; keep no secret in the shell's own variables |
 | Work destroyed by another command | `find -delete`, `find -exec rm -rf {} +`, `rm -r`, `git checkout -- .`, `git branch -D`, `git push --delete`, a script that deletes | the harness's own prompt, unless the project allows the program; GitHub branch protection for a protected branch |
 | A project's own settings rule with its flags in another order | a rule for `ci check --profile release` and the call `ci check --verbose --profile release` | the harness's own prompt |
+| A merge or destroyed work, started another way | `Start-Process git -ArgumentList 'reset','--hard'`, `git -c alias.x='reset --hard' x` | the harness's own prompt; GitHub branch protection |
 | A merge by another route | `gh api …/merges`, `timeout 5 gh pr merge 5` | the harness's own prompt; GitHub branch protection |
 | A git config file edited directly | `Edit` on `.git/config` or `~/.gitconfig` | CI runs the local hooks again |
 | A hooks path not spelled out | `rm .git/hook?/pre-commit`, `unlink`, `find .git/hooks -delete`, a chain of `cd` | CI runs the local hooks again |

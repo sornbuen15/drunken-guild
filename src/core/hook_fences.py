@@ -832,16 +832,23 @@ def _short_option(args: list[str], letter: str) -> bool:
     return any(re.match(r"^-[A-Za-z]+$", arg) and letter in arg for arg in args)
 
 
+def _long_option(args: list[str], option: str) -> bool:
+    """Whether *option* is among *args*, in full or shortened: ``git`` and
+    ``rm`` both read ``--har`` as ``--hard``."""
+    return any(len(arg) > 2 and option.startswith(arg) for arg in args)
+
+
 def _deletes_recursively_by_force(args: list[str]) -> bool:
     """Whether a delete program's *args* ask for both recursion and force, in
     ``rm``, PowerShell (any unambiguous abbreviation) or ``cmd`` spelling."""
-    recursive = force = False
+    recursive = _long_option(args, "--recursive")
+    force = _long_option(args, "--force")
     for arg in args:
         option = arg.lower().split(":", 1)[0]
         bundled = bool(_RM_SHORT_OPTIONS.match(option))
-        if option in ("--recursive", "/s") or (bundled and "r" in option):
+        if option == "/s" or (bundled and "r" in option):
             recursive = True
-        if option in ("--force", "/q") or (bundled and "f" in option):
+        if option == "/q" or (bundled and "f" in option):
             force = True
         if len(option) > 2 and "-recurse".startswith(option):
             recursive = True
@@ -854,15 +861,16 @@ def _git_discards_work(subcommand: str, args: list[str]) -> bool:
     """Whether a git command overwrites published history or throws away
     uncommitted work: a force push, a hard reset, a forced clean."""
     if subcommand == "reset":
-        return "--hard" in args
+        return _long_option(args, "--hard")
     if "--dry-run" in args or _short_option(args, "n"):
         return False
     if subcommand == "clean":
-        return "--force" in args or _short_option(args, "f")
+        return _long_option(args, "--force") or _short_option(args, "f")
     if subcommand == "push":
         refspecs = _after_options(args, _PUSH_OPTIONS_WITH_VALUE)[1:]
         return (
-            any(arg.startswith("--force") for arg in args)
+            _long_option(args, "--force")
+            or any(arg.startswith("--force-") for arg in args)
             or _short_option(args, "f")
             or any(spec.startswith("+") for spec in refspecs)
         )
