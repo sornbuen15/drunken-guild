@@ -21,7 +21,7 @@ import sys
 import pytest
 import yaml  # dev-only oracle for DG-478; never imported by src/core/doctor.py
 
-from core import doctor, git_hooks
+from core import doctor, doctor_git_hooks, git_hooks
 from core.registry import ProjectRegistry
 
 GIT_IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
@@ -156,24 +156,26 @@ def _registry(tmp_path, project_id: str, path) -> ProjectRegistry:
 
 class TestRunsOperatorInventoryGuard:
     def test_true_when_the_entry_line_names_the_script(self):
-        assert doctor.runs_operator_inventory_guard(GUARDED_CONFIG_FLOW) is True
+        assert (
+            doctor_git_hooks.runs_operator_inventory_guard(GUARDED_CONFIG_FLOW) is True
+        )
 
     def test_false_when_nothing_mentions_it(self):
-        assert doctor.runs_operator_inventory_guard(UNGUARDED_CONFIG) is False
+        assert doctor_git_hooks.runs_operator_inventory_guard(UNGUARDED_CONFIG) is False
 
     def test_false_on_an_empty_file(self):
-        assert doctor.runs_operator_inventory_guard("") is False
+        assert doctor_git_hooks.runs_operator_inventory_guard("") is False
 
 
 class TestDeclaredHookTypes:
     def test_flow_style_list(self):
-        assert doctor.declared_hook_types(GUARDED_CONFIG_FLOW) == [
+        assert doctor_git_hooks.declared_hook_types(GUARDED_CONFIG_FLOW) == [
             "pre-commit",
             "commit-msg",
         ]
 
     def test_block_style_list(self):
-        assert doctor.declared_hook_types(GUARDED_CONFIG_BLOCK) == [
+        assert doctor_git_hooks.declared_hook_types(GUARDED_CONFIG_BLOCK) == [
             "pre-commit",
             "commit-msg",
         ]
@@ -184,7 +186,7 @@ class TestDeclaredHookTypes:
         hardcoded pair — proven by a type this file has never hardcoded
         anywhere else, read from flow style."""
         text = "default_install_hook_types: [pre-commit, commit-msg, pre-push]\n"
-        assert doctor.declared_hook_types(text) == [
+        assert doctor_git_hooks.declared_hook_types(text) == [
             "pre-commit",
             "commit-msg",
             "pre-push",
@@ -198,7 +200,7 @@ class TestDeclaredHookTypes:
             "  - pre-push\n"
             "  - post-checkout\n"
         )
-        assert doctor.declared_hook_types(text) == [
+        assert doctor_git_hooks.declared_hook_types(text) == [
             "pre-commit",
             "commit-msg",
             "pre-push",
@@ -208,7 +210,7 @@ class TestDeclaredHookTypes:
     def test_defaults_to_pre_commit_alone_when_the_key_is_absent(self):
         """pre-commit's own default when a config declares none at all —
         not this project's invention."""
-        assert doctor.declared_hook_types(
+        assert doctor_git_hooks.declared_hook_types(
             UNGUARDED_CONFIG.replace("default_install_hook_types: [pre-commit]\n", "")
         ) == ["pre-commit"]
 
@@ -221,7 +223,10 @@ class TestDeclaredHookTypes:
             "default_install_hook_types: [pre-commit, commit-msg]  "
             "# wires commit-msg too\n"
         )
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     def test_mutation_not_stripping_the_comment_first_is_caught(self):
         """The pre-fix behaviour, run directly: matching the flow regex
@@ -250,7 +255,10 @@ class TestDeclaredHookTypes:
             "  - pre-commit  # wired automatically\n"
             "  - commit-msg\n"
         )
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     def test_an_anchor_fails_loud(self):
         """A YAML anchor on the value is a shape this hand-rolled reader
@@ -258,13 +266,13 @@ class TestDeclaredHookTypes:
         pre-commit's bare default and risk never checking a declared
         commit-msg/pre-push hook at all."""
         text = "default_install_hook_types: &hook_types [pre-commit, commit-msg]\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_an_unterminated_multiline_flow_list_fails_loud(self):
         text = "default_install_hook_types: [\n  pre-commit,\n  commit-msg,\n]\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_mutation_silently_defaulting_on_an_anchor_is_caught(self):
         """Review's own named mutation: the pre-fix behaviour treated any
@@ -290,8 +298,8 @@ class TestDeclaredHookTypes:
             "this is the old bug's own (wrong) outcome — silently narrowing "
             f"an anchor to the bare default. Got: {result!r}"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
 
 class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
@@ -312,13 +320,13 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "        default_install_hook_types: [pre-commit]\n"
             "        language: system\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_nested_occurrence_under_an_unrelated_key_fails_loud(self):
         text = "some_other_key:\n  default_install_hook_types: [pre-commit]\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_top_level_declaration_alongside_a_nested_occurrence_now_fails_loud(
         self,
@@ -335,38 +343,50 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "      - id: some-hook\n"
             "        default_install_hook_types: [post-checkout]\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_column_zero_declaration_still_parses_flow_style(self):
         text = "repos: []\ndefault_install_hook_types: [pre-commit, commit-msg]\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     def test_a_column_zero_declaration_still_parses_block_style(self):
         text = (
             "repos: []\ndefault_install_hook_types:\n  - pre-commit\n  - commit-msg\n"
         )
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     def test_a_commented_out_top_level_line_is_not_taken_as_the_declaration(self):
         text = "# default_install_hook_types: [commit-msg]\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit"]
+        assert doctor_git_hooks.declared_hook_types(text) == ["pre-commit"]
 
     def test_a_tab_indented_occurrence_is_not_top_level(self):
         text = "foo:\n\tdefault_install_hook_types: [pre-commit]\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_windows_line_endings_still_parse_a_top_level_declaration(self):
         text = "default_install_hook_types: [pre-commit, commit-msg]\r\nrepos: []\r\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     def test_a_leading_bom_does_not_hide_a_top_level_declaration(self):
         text = "﻿default_install_hook_types: [pre-commit, commit-msg]\nrepos: []\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     def test_an_empty_file_defaults_to_pre_commit_alone(self):
-        assert doctor.declared_hook_types("") == ["pre-commit"]
+        assert doctor_git_hooks.declared_hook_types("") == ["pre-commit"]
 
     def test_a_nested_occurrence_before_the_top_level_declaration_also_fails_loud(
         self,
@@ -381,8 +401,8 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "        default_install_hook_types: [post-checkout]\n"
             "default_install_hook_types: [pre-commit, commit-msg]\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_duplicate_top_level_key_now_fails_loud(self):
         """The small reader refuses a duplicate top-level key outright,
@@ -394,40 +414,40 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "repos: []\n"
             "default_install_hook_types: [commit-msg]\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_quoted_key_now_fails_loud(self):
         """The small reader does not accept a quoted key at all -- an
         intended narrowing; see `declared_hook_types`."""
         text = '"default_install_hook_types": [pre-commit, commit-msg]\nrepos: []\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_single_quoted_key_now_fails_loud(self):
         text = "'default_install_hook_types': [pre-commit, commit-msg]\nrepos: []\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_space_before_the_colon_now_fails_loud(self):
         """The small reader requires the bare, unspaced key; a space
         before the colon is an intended narrowing -- see
         `declared_hook_types`."""
         text = "default_install_hook_types : [pre-commit, commit-msg]\nrepos: []\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_quoted_key_with_a_space_before_the_colon_also_fails_loud(self):
         text = '"default_install_hook_types" : [pre-commit, commit-msg]\nrepos: []\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_mismatched_quotes_around_the_key_are_not_the_declaration(self):
         """`'default_install_hook_types"` is not a valid YAML plain or
         quoted key at all — the opening and closing quote characters must
         match — so this must not be read as a match either."""
         text = "'default_install_hook_types\": [pre-commit]\nrepos: []\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit"]
+        assert doctor_git_hooks.declared_hook_types(text) == ["pre-commit"]
 
     def test_a_multiline_double_quoted_scalar_folding_onto_column_zero_fails_loud(
         self,
@@ -448,8 +468,8 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             'bar"\n'
             "repos: []\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_multiline_single_quoted_scalar_folding_onto_column_zero_fails_loud(
         self,
@@ -460,8 +480,8 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "bar'\n"
             "repos: []\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_closed_quoted_value_on_one_line_does_not_trigger_the_ambiguity_guard(
         self,
@@ -470,12 +490,12 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
         line boundary — an ordinary quoted value, fully closed on the same
         line, must still parse normally."""
         text = 'description: "default_install_hook_types: not this"\nrepos: []\n'
-        assert doctor.declared_hook_types(text) == ["pre-commit"]
+        assert doctor_git_hooks.declared_hook_types(text) == ["pre-commit"]
 
     def test_windows_line_endings_with_a_quoted_key_now_fails_loud(self):
         text = '"default_install_hook_types": [pre-commit, commit-msg]\r\nrepos: []\r\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_leading_bom_with_a_quoted_key_also_now_fails_loud(self):
         text = (
@@ -483,8 +503,8 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             + '"default_install_hook_types": [pre-commit, commit-msg]\n'
             + "repos: []\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_an_alias_value_fails_loud_rather_than_resolving_it(self):
         """DG-469 review probe: `*name` referencing an anchor defined
@@ -496,15 +516,18 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "default_install_hook_types: *shared_types\n"
             "repos: []\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_document_marker_before_the_declaration_still_parses(self):
         """DG-469 review probe: a leading `---` document marker is neither
         the key nor indentation — it must not interfere with an otherwise
         clean, unambiguous top-level declaration after it."""
         text = "---\ndefault_install_hook_types: [pre-commit, commit-msg]\nrepos: []\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
 
 class TestHooksDirHonoursConfigAndWorktrees:
@@ -514,7 +537,7 @@ class TestHooksDirHonoursConfigAndWorktrees:
         (root / "f.txt").write_text("x", encoding="utf-8")
         _commit_all(root, "initial")
 
-        resolved = doctor.hooks_dir(root)
+        resolved = doctor_git_hooks.hooks_dir(root)
 
         assert resolved == (root / ".git" / "hooks").resolve()
 
@@ -526,7 +549,7 @@ class TestHooksDirHonoursConfigAndWorktrees:
         (root / "myhooks").mkdir()
         _git("config", "core.hooksPath", "myhooks", cwd=root)
 
-        resolved = doctor.hooks_dir(root)
+        resolved = doctor_git_hooks.hooks_dir(root)
 
         assert resolved == (root / "myhooks").resolve()
 
@@ -538,7 +561,7 @@ class TestHooksDirHonoursConfigAndWorktrees:
         worktree = tmp_path / "wt"
         _git("worktree", "add", "-b", "wtbranch", str(worktree), cwd=main)
 
-        resolved = doctor.hooks_dir(worktree)
+        resolved = doctor_git_hooks.hooks_dir(worktree)
 
         assert resolved == (main / ".git" / "hooks").resolve()
 
@@ -546,7 +569,7 @@ class TestHooksDirHonoursConfigAndWorktrees:
         plain = tmp_path / "plain"
         plain.mkdir()
 
-        assert doctor.hooks_dir(plain) is None
+        assert doctor_git_hooks.hooks_dir(plain) is None
 
     def test_no_git_on_path_returns_none(self, tmp_path, monkeypatch):
         root = tmp_path / "proj"
@@ -554,7 +577,7 @@ class TestHooksDirHonoursConfigAndWorktrees:
         monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
         (tmp_path / "empty-bin").mkdir()
 
-        assert doctor.hooks_dir(root) is None
+        assert doctor_git_hooks.hooks_dir(root) is None
 
 
 class TestMissingHookTypes:
@@ -563,7 +586,9 @@ class TestMissingHookTypes:
         hooks.mkdir()
         _write_hook(hooks, "pre-commit")
 
-        missing = doctor.missing_hook_types(hooks, ["pre-commit", "commit-msg"])
+        missing = doctor_git_hooks.missing_hook_types(
+            hooks, ["pre-commit", "commit-msg"]
+        )
 
         assert missing == ["commit-msg"]
 
@@ -573,7 +598,9 @@ class TestMissingHookTypes:
         _write_hook(hooks, "pre-commit")
         _write_hook(hooks, "commit-msg")
 
-        missing = doctor.missing_hook_types(hooks, ["pre-commit", "commit-msg"])
+        missing = doctor_git_hooks.missing_hook_types(
+            hooks, ["pre-commit", "commit-msg"]
+        )
 
         assert missing == []
 
@@ -586,7 +613,7 @@ class TestMissingHookTypes:
         hooks.mkdir()
         _write_hook(hooks, "pre-commit", executable=False)
 
-        missing = doctor.missing_hook_types(hooks, ["pre-commit"])
+        missing = doctor_git_hooks.missing_hook_types(hooks, ["pre-commit"])
 
         assert missing == ["pre-commit"]
 
@@ -599,7 +626,9 @@ class TestMissingHookTypes:
         hooks = tmp_path / "does-not-exist-at-all"
         assert not hooks.exists()
 
-        missing = doctor.missing_hook_types(hooks, ["pre-commit", "commit-msg"])
+        missing = doctor_git_hooks.missing_hook_types(
+            hooks, ["pre-commit", "commit-msg"]
+        )
 
         assert missing == ["pre-commit", "commit-msg"]
 
@@ -625,7 +654,9 @@ class TestMissingHookTypes:
             "this is the mutation's own wrong result — the real "
             f"missing_hook_types must disagree with it. Got: {result!r}"
         )
-        assert doctor.missing_hook_types(hooks, ["pre-commit", "commit-msg"]) == [
+        assert doctor_git_hooks.missing_hook_types(
+            hooks, ["pre-commit", "commit-msg"]
+        ) == [
             "pre-commit",
             "commit-msg",
         ], "the real implementation must report both types missing, not []"
@@ -639,7 +670,7 @@ class TestMissingHookTypes:
         hooks.mkdir()
         (hooks / "pre-commit").mkdir()
 
-        missing = doctor.missing_hook_types(hooks, ["pre-commit"])
+        missing = doctor_git_hooks.missing_hook_types(hooks, ["pre-commit"])
 
         assert missing == ["pre-commit"]
 
@@ -664,9 +695,9 @@ class TestMissingHookTypes:
             "this is the mutation's own wrong result — a directory must "
             f"not count as a present hook. Got: {result!r}"
         )
-        assert doctor.missing_hook_types(hooks, ["pre-commit"]) == ["pre-commit"], (
-            "the real implementation must report the directory-occupied path as missing"
-        )
+        assert doctor_git_hooks.missing_hook_types(hooks, ["pre-commit"]) == [
+            "pre-commit"
+        ], "the real implementation must report the directory-occupied path as missing"
 
 
 # ---------------------------------------------------------------------------
@@ -829,7 +860,9 @@ class TestARepositoryWithoutTheGuardIsNotChecked:
             UNGUARDED_CONFIG, encoding="utf-8"
         )
         _commit_all(root, "initial")
-        monkeypatch.setattr(doctor, "runs_operator_inventory_guard", lambda text: True)
+        monkeypatch.setattr(
+            doctor_git_hooks, "runs_operator_inventory_guard", lambda text: True
+        )
 
         report = doctor.run_doctor(
             registry=_registry(tmp_path, "scratch", root), offline=True
@@ -916,7 +949,9 @@ class TestAnUnparseableDeclarationFailsLoud:
         _write_native_pre_push_hook(root / ".git" / "hooks")
         # commit-msg deliberately never written — the regression this
         # test exists to catch would silently never check for it at all.
-        monkeypatch.setattr(doctor, "declared_hook_types", lambda text: ["pre-commit"])
+        monkeypatch.setattr(
+            doctor_git_hooks, "declared_hook_types", lambda text: ["pre-commit"]
+        )
 
         report = doctor.run_doctor(
             registry=_registry(tmp_path, "scratch", root), offline=True
@@ -990,7 +1025,7 @@ class TestLeakedGitEnvironmentDoesNotMisreportHooksDir:
         monkeypatch.setenv("GIT_DIR", str(unrelated / ".git"))
         monkeypatch.setenv("GIT_WORK_TREE", str(unrelated))
 
-        resolved = doctor.hooks_dir(project)
+        resolved = doctor_git_hooks.hooks_dir(project)
 
         assert resolved == (project / ".git" / "hooks").resolve(), (
             "a leaked GIT_DIR/GIT_WORK_TREE must not redirect this call onto "
@@ -1330,15 +1365,15 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
         loud instead of matching ``yaml.safe_load`` (intended narrowing;
         see ``declared_hook_types``)."""
         text = 'default_install_hook_types: ["a\\"b", "pre-commit"]  # comment\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_seen_failing_first_doubled_single_quotes_unescape(self):
         """Same narrowing: a doubled single quote is no longer unescaped,
         so this item now fails loud instead of reading as ``can't``."""
         text = "default_install_hook_types: ['can''t', 'pre-commit']\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1351,7 +1386,7 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
     def test_flow_style_matches_yaml_safe_load(self, flow_value):
         text = f"default_install_hook_types: {flow_value}\n"
         expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        assert doctor_git_hooks.declared_hook_types(text) == expected
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1365,8 +1400,8 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
         here, one carrying a YAML escape -- is not a shape the small
         reader follows (intended narrowing; see ``declared_hook_types``)."""
         text = f"default_install_hook_types: {flow_value}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "item",
@@ -1379,7 +1414,7 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
     def test_block_style_matches_yaml_safe_load(self, item):
         text = f"default_install_hook_types:\n  - {item}\n"
         expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        assert doctor_git_hooks.declared_hook_types(text) == expected
 
     @pytest.mark.parametrize(
         "item",
@@ -1390,8 +1425,8 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
     )
     def test_block_style_with_an_unsimple_quoted_item_now_fails_loud(self, item):
         text = f"default_install_hook_types:\n  - {item}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_dg469_behaviour_is_unchanged_nested_declaration_still_fails_loud(self):
         """DG-469's own guarantee must survive this fix untouched: a
@@ -1404,16 +1439,16 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
             "      - id: x\n"
             "        default_install_hook_types: [pre-commit]\n"
         )
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_shape_the_scanner_cannot_prove_still_fails_loud_not_narrower(self):
         """The line scanner stays (DG-478 SCOPE): a shape it cannot resolve
         must keep failing loud, never silently narrow to a default that
         reads as if nothing were declared."""
         text = "default_install_hook_types: &hook_types [pre-commit, commit-msg]\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
 
 class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
@@ -1434,16 +1469,16 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
         ``yaml.safe_load`` (intended narrowing; see
         ``declared_hook_types``)."""
         text = "default_install_hook_types: ['pre-commit']#comment\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_seen_failing_first_a_newline_escape_is_decoded(self):
         """The small reader does not decode escapes at all, so an item
         carrying one now fails loud instead of matching
         ``yaml.safe_load``'s decoded newline."""
         text = 'default_install_hook_types: ["a\\nb"]\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_comment_glued_to_the_closing_bracket_with_a_leading_space_still_parses(
         self,
@@ -1453,7 +1488,7 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
         ``yaml.safe_load``."""
         text = "default_install_hook_types: ['pre-commit']  #comment\n"
         expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        assert doctor_git_hooks.declared_hook_types(text) == expected
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1477,8 +1512,8 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
         bare ``#`` (not a bare or simply quoted ``[a-z-]+`` name) --
         intended narrowing, see ``declared_hook_types``."""
         text = f"default_install_hook_types: {flow_value}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "item",
@@ -1493,20 +1528,20 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
     )
     def test_block_style_now_fails_loud(self, item):
         text = f"default_install_hook_types:\n  - {item}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_crlf_line_endings_with_the_glued_comment_now_fails_loud(self):
         text = "default_install_hook_types: ['pre-commit']#comment\r\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_block_item_with_a_comment_glued_to_its_closing_quote_now_fails_loud(
         self,
     ):
         text = 'default_install_hook_types:\n  - "pre-commit"#comment\n  - commit-msg\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "escape",
@@ -1534,8 +1569,8 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
         Either way, ``doctor`` must refuse rather than return a value
         that could silently differ from PyYAML's own."""
         text = f'default_install_hook_types: ["{escape}"]\n'
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
 
 class TestDeclaredHookTypesRefusesNestedFlowCollections:
@@ -1564,8 +1599,8 @@ class TestDeclaredHookTypesRefusesNestedFlowCollections:
     )
     def test_seen_failing_first_a_nested_flow_collection_fails_loud(self, flow_value):
         text = f"default_install_hook_types: {flow_value}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1583,8 +1618,8 @@ class TestDeclaredHookTypesRefusesNestedFlowCollections:
         matching ``yaml.safe_load`` (intended narrowing; see
         ``declared_hook_types``)."""
         text = f"default_install_hook_types: {flow_value}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_mutation_special_casing_only_the_glued_comment_is_insufficient(self):
         """A regression guard for the fix's own shape: a *spaced-out*
@@ -1596,8 +1631,8 @@ class TestDeclaredHookTypesRefusesNestedFlowCollections:
         whenever no comment is glued to the bracket at all (see the
         third case in the parametrize above, with no comment at all)."""
         text = "default_install_hook_types: [[a],b]\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
 
 class TestDeclaredHookTypesNeverSilentlyEmpty:
@@ -1627,8 +1662,8 @@ class TestDeclaredHookTypesNeverSilentlyEmpty:
         self, flow_value
     ):
         text = f"default_install_hook_types: {flow_value}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "block_text",
@@ -1639,8 +1674,8 @@ class TestDeclaredHookTypesNeverSilentlyEmpty:
         ],
     )
     def test_seen_failing_first_a_block_style_empty_item_fails_loud(self, block_text):
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(block_text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(block_text)
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1658,17 +1693,20 @@ class TestDeclaredHookTypesNeverSilentlyEmpty:
         reader must still refuse rather than pass a whitespace-only
         value on to `missing_hook_types`."""
         text = f"default_install_hook_types: {flow_value}\n"
-        with pytest.raises(doctor.UnparseableHookTypesError):
-            doctor.declared_hook_types(text)
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_the_key_absent_default_is_unaffected(self):
         """The one shape that must still return the bare default -- this
         fix must never touch the key-absent path."""
-        assert doctor.declared_hook_types("repos: []\n") == ["pre-commit"]
+        assert doctor_git_hooks.declared_hook_types("repos: []\n") == ["pre-commit"]
 
     def test_a_normal_non_empty_flow_list_is_unaffected(self):
         text = "default_install_hook_types: [pre-commit, commit-msg]\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        assert doctor_git_hooks.declared_hook_types(text) == [
+            "pre-commit",
+            "commit-msg",
+        ]
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1712,7 +1750,7 @@ class TestDeclaredHookTypesNeverSilentlyEmpty:
 class TestDeclaredHookTypesFuzzedAgainstYamlSafeLoad:
     """The reviewer's own fuzz idea, run here rather than merely proposed:
     a large number of randomly built flow-list lines, each checked
-    against `yaml.safe_load` as the oracle. `doctor.declared_hook_types`
+    against `yaml.safe_load` as the oracle. `doctor_git_hooks.declared_hook_types`
     must, for every one, either match PyYAML's own list exactly or raise
     `UnparseableHookTypesError` -- never a different or narrower list.
     """
@@ -1767,8 +1805,8 @@ class TestDeclaredHookTypesFuzzedAgainstYamlSafeLoad:
                 expected_doc = _YAML_REJECTED
 
             try:
-                actual = doctor.declared_hook_types(text)
-            except doctor.UnparseableHookTypesError:
+                actual = doctor_git_hooks.declared_hook_types(text)
+            except doctor_git_hooks.UnparseableHookTypesError:
                 actual = _READER_REFUSED
             except Exception as exc:  # pragma: no cover - a crash is itself a bug
                 mismatches.append((text, "CRASH", repr(exc)))
