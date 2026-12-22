@@ -5,12 +5,18 @@ used to carry the rule keeps one line pointing at its check. Every fence has an 
 fenced action genuinely has to happen, the Boss runs it or lifts it. No fence widens what an agent
 may do; silence from a fence is not permission.
 
+**The `drunken-hook` fences run in Claude Code only.** `drunken-install hook --apply` registers them
+in `~/.claude/settings.json`, which Codex and other agents do not read. An agent elsewhere has the
+rules in `AGENTS.md`, its own sandbox and approval prompts, CI, and GitHub branch protection. Run it
+in a sandbox that cannot write outside the project, and do not turn its approval prompts off.
+
 ## The fences
 
 | Fence | Rule it carries | Checked by | Exit |
 |---|---|---|---|
 | Secret floor | no tool shows an agent the text of a secret: a `.env` file, `~/.drunken`, a tool's sign-in file, a private key, or a value asked of `op`, `gh`, `sops` and the like. `Read`, `Edit`, `Grep`, uploads, the shells, `Monitor` and the app's terminal are all read | `drunken-hook`, built in, `src/core/secret_access.py` | the Boss handles the secret |
-| Settings deny | the project's own deny list: force push, hard reset, `git clean -fd`, `rm -rf`, release CI, secret tooling | `drunken-hook` reading `.claude/settings.json` | the Boss runs it |
+| Settings deny | what one project adds in its own deny list, such as release CI or secret tooling; a project without the file, or a new worktree that has not received it, has no such list | `drunken-hook` reading `.claude/settings.json` | the Boss runs it |
+| Destroying work | no force push, `git reset --hard`, forced `git clean`, or recursive forced delete, in any project, whatever its own settings say and wherever the options stand in the line | `drunken-hook`, built in, `src/core/hook_fences.py` | the Boss runs it |
 | Unreadable call | a call with no command or path is not waved through | `drunken-hook` (DG-321) | resend the call with its command or path |
 | Hook bypass | git hooks are not skipped or disabled, from the `Bash` tool or the `PowerShell` one, typed directly or hidden behind a wrapper | `drunken-hook` (DG-465, widened to `PowerShell` and wrappers by DG-601) | the Boss runs it |
 | Guild files | installed guild skills and agents are not edited in place | `drunken-hook` (DG-578) | change the guild repository and reinstall |
@@ -172,8 +178,8 @@ gaps below are accepted: no spelling rule is added for them. Measured on 2026-12
 |---|---|---|
 | A secret read by a route the text does not show | a script that opens the file, `f=.env; cat $f`, `cp .env x` then `cat x`, `cd ~/.aws && cat credentials`, `grep -r KEY .`, a running program's own settings (`docker compose config`, `docker exec app env`) | 1Password: a file that holds references has nothing to show. Otherwise the harness's own prompt, unless the project allows the program |
 | A credential program not on the list | `vault kv get`, `kubectl get secret`, `gcloud auth print-access-token`; a variable printed by `printenv` when the shell already holds it | the harness's own prompt; keep no secret in the shell's own variables |
-| A settings rule with its flags in another order | `git push origin x --force`, `git push origin +x`, `git reset HEAD~1 --hard`, `git clean -df`, `rm -fr`, `find -delete`, `Remove-Item -Recurse -Force` | the harness's own prompt, except `find`, which this project allows; GitHub branch protection for a push to a protected branch |
-| A settings rule behind a wrapper | `bash -c 'git push --force'`, `sudo rm -rf x` | the same |
+| Work destroyed by another command | `find -delete`, `find -exec rm -rf {} +`, `rm -r`, `git checkout -- .`, `git branch -D`, `git push --delete`, a script that deletes | the harness's own prompt, unless the project allows the program; GitHub branch protection for a protected branch |
+| A project's own settings rule with its flags in another order | a rule for `ci check --profile release` and the call `ci check --verbose --profile release` | the harness's own prompt |
 | A merge by another route | `gh api …/merges`, `timeout 5 gh pr merge 5` | the harness's own prompt; GitHub branch protection |
 | A git config file edited directly | `Edit` on `.git/config` or `~/.gitconfig` | CI runs the local hooks again |
 | A hooks path not spelled out | `rm .git/hook?/pre-commit`, `unlink`, `find .git/hooks -delete`, a chain of `cd` | CI runs the local hooks again |

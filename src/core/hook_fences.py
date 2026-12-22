@@ -8,6 +8,8 @@ read the same as one typed on its own.
 
 - :func:`merges_or_pushes_protected`: an agent merging a pull request, or
   pushing straight to a protected branch. A human reviews and merges.
+- :func:`destroys_work`: a force push, a hard reset, a forced clean, or a
+  recursive forced delete.
 - :func:`feeds_interpreter_stdin`: Python reading its program from stdin,
   which on Windows hangs in the REPL loop and has filled a disk.
 
@@ -813,6 +815,70 @@ def merges_or_pushes_protected(command: str, powershell: bool = False) -> bool:
         if program == "git":
             sub, rest = _subcommand(words, _GIT_GLOBAL_OPTS_WITH_VALUE)
             if sub == "push" and _pushes_protected(rest):
+                return True
+    return False
+
+
+#: Programs that delete files: the POSIX one, and the PowerShell and ``cmd`` names.
+_DELETE_PROGRAMS: Final = frozenset(
+    {"rm", "remove-item", "ri", "del", "erase", "rd", "rmdir"}
+)
+#: ``rm``'s own short options, alone or bundled: ``-rf``, ``-fr``, ``-Rf``.
+_RM_SHORT_OPTIONS: Final = re.compile(r"^-[dfirv]+$")
+
+
+def _short_option(args: list[str], letter: str) -> bool:
+    """Whether *letter* is set among *args*, alone (``-f``) or bundled (``-uf``)."""
+    return any(re.match(r"^-[A-Za-z]+$", arg) and letter in arg for arg in args)
+
+
+def _deletes_recursively_by_force(args: list[str]) -> bool:
+    """Whether a delete program's *args* ask for both recursion and force, in
+    ``rm``, PowerShell (any unambiguous abbreviation) or ``cmd`` spelling."""
+    recursive = force = False
+    for arg in args:
+        option = arg.lower().split(":", 1)[0]
+        bundled = bool(_RM_SHORT_OPTIONS.match(option))
+        if option in ("--recursive", "/s") or (bundled and "r" in option):
+            recursive = True
+        if option in ("--force", "/q") or (bundled and "f" in option):
+            force = True
+        if len(option) > 2 and "-recurse".startswith(option):
+            recursive = True
+        if len(option) > 2 and "-force".startswith(option):
+            force = True
+    return recursive and force
+
+
+def _git_discards_work(subcommand: str, args: list[str]) -> bool:
+    """Whether a git command overwrites published history or throws away
+    uncommitted work: a force push, a hard reset, a forced clean."""
+    if subcommand == "reset":
+        return "--hard" in args
+    if "--dry-run" in args or _short_option(args, "n"):
+        return False
+    if subcommand == "clean":
+        return "--force" in args or _short_option(args, "f")
+    if subcommand == "push":
+        refspecs = _after_options(args, _PUSH_OPTIONS_WITH_VALUE)[1:]
+        return (
+            any(arg.startswith("--force") for arg in args)
+            or _short_option(args, "f")
+            or any(spec.startswith("+") for spec in refspecs)
+        )
+    return False
+
+
+def destroys_work(command: str, powershell: bool = False) -> bool:
+    """Whether *command* force pushes, hard resets, force cleans, or deletes
+    recursively by force, wherever its options stand in the line."""
+    for _operator, words in _commands(command, powershell):
+        program = _program(words[0])
+        if program in _DELETE_PROGRAMS and _deletes_recursively_by_force(words[1:]):
+            return True
+        if program == "git":
+            subcommand, args = _subcommand(words, _GIT_GLOBAL_OPTS_WITH_VALUE)
+            if _git_discards_work(subcommand, args):
                 return True
     return False
 

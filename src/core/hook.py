@@ -102,6 +102,13 @@ AGENT_MERGE = (
     "has to happen, ask the Boss to run it."
 )
 
+DESTRUCTIVE = (
+    "Blocked by drunken-hook: a force push, git reset --hard, git clean -f and a "
+    "recursive forced delete destroy work that cannot be brought back. This holds in "
+    "every project. Use a way that keeps the work (a new commit, git stash, git "
+    "worktree remove), or give the Boss the exact command to run."
+)
+
 STDIN_INTERPRETER = (
     "Blocked by drunken-hook: Python reading its program from stdin (python -, "
     "a heredoc or a pipe into python) hangs in the REPL loop on Windows and has "
@@ -2502,11 +2509,12 @@ def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     if _edits_guild_file(tool_name, tool_input, cwd):
         return Decision("deny", GUILD_FILE)
 
-    # 5. DG-588: fences on what a shell command does -- an agent merging or
-    # pushing to a protected branch, and Python fed its program on stdin.
-    merge_push_or_stdin_reason = _merge_push_or_stdin_reason(tool_name, tool_input)
-    if merge_push_or_stdin_reason is not None:
-        return Decision("deny", merge_push_or_stdin_reason)
+    # 5. Fences on what a shell command does: an agent merging or pushing to a
+    # protected branch, a command that destroys work, and Python fed its
+    # program on stdin.
+    shell_fence_reason = _shell_fence_reason(tool_name, tool_input)
+    if shell_fence_reason is not None:
+        return Decision("deny", shell_fence_reason)
 
     # 6. Everything else is the harness's own business. Silence, not `allow`:
     # the hook has a floor to enforce and no authority to widen anything.
@@ -2523,19 +2531,19 @@ def _shows_secret(tool_name: str, tool_input: dict[str, Any]) -> bool:
     return secret_access.paths_show_secret(tool_name, tool_input)
 
 
-def _merge_push_or_stdin_reason(
-    tool_name: str, tool_input: dict[str, Any]
-) -> Optional[str]:
-    """The two shell-command fences beyond the hook-bypass one: merging a
-    pull request or pushing to a protected branch, and Python fed its
-    program on stdin. ``None`` when *tool_name* is not a shell tool or
-    neither fence fires."""
+def _shell_fence_reason(tool_name: str, tool_input: dict[str, Any]) -> Optional[str]:
+    """The shell-command fences beyond the hook-bypass one: merging a pull
+    request or pushing to a protected branch, destroying work, and Python fed
+    its program on stdin. ``None`` when *tool_name* is not a shell tool or no
+    fence fires."""
     if tool_name not in hook_fences.SHELL_TOOLS:
         return None
     command = str(tool_input.get("command", ""))
     powershell = tool_name == "PowerShell"
     if hook_fences.merges_or_pushes_protected(command, powershell):
         return AGENT_MERGE
+    if hook_fences.destroys_work(command, powershell):
+        return DESTRUCTIVE
     if hook_fences.feeds_interpreter_stdin(command, powershell):
         return STDIN_INTERPRETER
     return None

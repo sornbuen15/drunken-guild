@@ -7,6 +7,17 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
+## Unreleased
+
+### Fixed
+- The floor refuses a force push, a hard reset, a forced clean and a recursive forced delete in every
+  project. It used to refuse them only in a project that listed them in its own
+  `.claude/settings.json`, which most projects and new worktrees do not have.
+- The worker role brings the untracked `AGENTS.md` and `.claude/` into a new worktree before it edits.
+
+### Changed
+- The documents say that the deny floor runs in Claude Code only.
+
 ## 2.2.0 — 2026-12-22
 
 ### Changed

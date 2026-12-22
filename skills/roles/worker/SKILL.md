@@ -55,6 +55,10 @@ description: >
        records only when the integration is registered and selected.
     2. **Isolate.** One task, one branch, one worktree: never work in a checkout another agent is
        using. The branch carries the ticket key: `<type>/<KEY>-<slug>`.
+       A new worktree lacks files Git does not track. If the main checkout has `AGENTS.md` or
+       `.claude/` and the new worktree does not, run
+       `drunken-init --project <id> --sync-worktrees`, then again with `--apply`, before editing.
+       It copies missing files only. If it fails or reports a conflict, stop and report.
     3. **Read first.** Read the files the SCOPE names, and what calls them, before writing.
     4. **Validate acceptance.** Turn each acceptance criterion into a test, written before the
        change. Run it and see it fail first where practical; otherwise report that it was not

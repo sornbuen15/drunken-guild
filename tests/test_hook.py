@@ -29,7 +29,7 @@ import pytest
 from core import hook
 from core import permission_rules as pr
 
-DENY_RULES = [pr.Rule.parse("Bash(rm -rf:*)"), pr.Rule.parse("Read(**/.env)")]
+DENY_RULES = [pr.Rule.parse("Bash(rm -r:*)"), pr.Rule.parse("Read(**/.env)")]
 ALLOW_RULES = [pr.Rule.parse("Bash(git status:*)")]
 
 
@@ -50,18 +50,18 @@ def payload(tool_name="Bash", command="whoami", mode="default", cwd=None, **extr
 class TestDenyIsNotNegotiable:
     def test_a_denied_command_is_denied_without_asking_anyone(self) -> None:
         """The denylist is evaluated first and does not go to Discord at all.
-        If it did, a 👍 would be able to authorise `rm -rf` remotely, which is
+        If it did, a 👍 would be able to authorise `rm -r` remotely, which is
         precisely the authority the Boss said remote approval must not have.
         """
         decision = hook.decide(
-            payload(command="rm -rf /tmp/x"),
+            payload(command="rm -r /tmp/x"),
             pr.Rules(allow=ALLOW_RULES, deny=DENY_RULES),
         )
         assert decision.permission == "deny"
 
     def test_deny_still_applies_when_the_boss_is_not_away(self) -> None:
         decision = hook.decide(
-            payload(command="rm -rf /tmp/x"),
+            payload(command="rm -r /tmp/x"),
             pr.Rules(allow=ALLOW_RULES, deny=DENY_RULES),
         )
         assert decision.permission == "deny"
@@ -71,14 +71,14 @@ class TestDenyIsNotNegotiable:
         The hook still runs, and the things the Boss put on the deny list are
         the things that were never meant to depend on a mode flag."""
         decision = hook.decide(
-            payload(command="rm -rf /tmp/x", mode="bypassPermissions"),
+            payload(command="rm -r /tmp/x", mode="bypassPermissions"),
             pr.Rules(allow=ALLOW_RULES, deny=DENY_RULES),
         )
         assert decision.permission == "deny"
 
     def test_a_denied_command_hidden_behind_an_allowed_one_is_denied(self) -> None:
         decision = hook.decide(
-            payload(command="git status && rm -rf /tmp/x"),
+            payload(command="git status && rm -r /tmp/x"),
             pr.Rules(allow=ALLOW_RULES, deny=DENY_RULES),
         )
         assert decision.permission == "deny"
@@ -190,7 +190,7 @@ class TestSilenceWhereSilenceIsCorrect:
             payload(command="git status --short"),
             payload(command="curl https://example.com"),
             payload(tool_name="TodoWrite"),
-            payload(command="rm -rf /tmp/x"),
+            payload(command="rm -r /tmp/x"),
         ):
             decision = hook.decide(call, pr.Rules(allow=ALLOW_RULES, deny=DENY_RULES))
             assert decision.permission in (None, "deny")
@@ -259,7 +259,7 @@ class TestDG296CuratedStaticAllowlist:
         "command",
         [
             "uv run ruff format src/ tests/",  # rewrites files -- not read-only
-            "uv run python -c \"import os; os.system('rm -rf /')\"",  # interpreter
+            "uv run python -c \"import os; os.system('rm -r /')\"",  # interpreter
             "git checkout -b feature/DG-1-x",  # mutates the working tree
         ],
     )
@@ -362,7 +362,7 @@ class TestDG465HookFloorDeniesSkippingTheHooks:
             "SKIP=ruff git commit -m x",
             "DRUNKEN_NO_REGISTERED_PROJECTS=1 git commit -m x",
             "pre-commit uninstall",
-            "rm -rf .git/hooks",
+            "rm -r .git/hooks",
             "mv .git/hooks /tmp/hooks-backup",
             "chmod -R 000 .git/hooks",
         ],
@@ -392,11 +392,11 @@ class TestDG465HookFloorDeniesSkippingTheHooks:
             "git   commit   --no-verify",
             "git -C /some/dir commit --no-verify -m x",
             "GIT COMMIT --NO-VERIFY -m x",
-            "rm -rf .git\\hooks",
+            "rm -r .git\\hooks",
             "mv .GIT\\HOOKS /tmp/x",
             "chmod -R 000 .Git/Hooks",
             "git --no-verify commit -m x",
-            "rm -rf C:\\repo\\.git\\hooks",
+            "rm -r C:\\repo\\.git\\hooks",
             "FOO=bar SKIP=ruff git commit -m x",
             "git -c user.name=x -c core.hooksPath=/tmp/empty commit -m x",
         ],
@@ -478,9 +478,7 @@ class TestDG465HookFloorDeniesSkippingTheHooks:
             assert decision.permission is None
 
         def test_an_unrelated_rm_is_not_denied(self) -> None:
-            decision = hook.decide(
-                payload(command="rm -rf /tmp/scratch"), self.NO_RULES
-            )
+            decision = hook.decide(payload(command="rm -r /tmp/scratch"), self.NO_RULES)
             assert decision.permission is None
 
         def test_an_unrelated_edit_path_is_not_denied(self) -> None:
@@ -730,7 +728,7 @@ class TestDG465InterpreterAndCrossSegmentBypasses:
             "awk -i inplace '{gsub(/exit 1/,\"exit 0\")}1' .git/hooks/pre-commit",
             "cd .git/hooks && rm *",
             "cd .git\\hooks && del pre-commit",
-            "echo .git/hooks | xargs rm -rf",
+            "echo .git/hooks | xargs rm -r",
         ],
     )
     def test_interpreter_and_cross_segment_bypasses_are_denied(self, command) -> None:
@@ -863,7 +861,7 @@ class TestDG465CrossSegmentStateIsScopedNotSticky:
         "command",
         [
             "cd .git/hooks && rm *",
-            "echo .git/hooks | xargs rm -rf",
+            "echo .git/hooks | xargs rm -r",
         ],
     )
     def test_the_real_cross_segment_bypasses_are_still_denied(self, command) -> None:
@@ -999,7 +997,7 @@ class TestDG465BackslashLineContinuationIsNotABypass:
         continuation landing in the middle of `.git/hooks` fragmented the
         literal substring the pattern looks for and the call was missed."""
         decision = hook.decide(
-            payload(command="rm -rf .git/hoo\\\nks/pre-commit"), self.NO_RULES
+            payload(command="rm -r .git/hoo\\\nks/pre-commit"), self.NO_RULES
         )
         assert decision.permission == "deny"
 
@@ -1452,7 +1450,7 @@ class TestDG482LinkedWorktreeHooksDir:
     @pytest.mark.parametrize(
         "command",
         [
-            "rm -rf .git/worktrees/wt/hooks",
+            "rm -r .git/worktrees/wt/hooks",
             "mv .git/worktrees/wt/hooks /tmp/backup",
             "cp -r .git/worktrees/wt/hooks /tmp/backup",
             "chmod -R 000 .git/worktrees/wt/hooks",
@@ -1580,7 +1578,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
     @pytest.mark.parametrize(
         "command_template",
         [
-            "rm -rf {d}",
+            "rm -r {d}",
             "mv {d} /tmp/backup",
             "cp -r {d} /tmp/backup",
             "chmod -R 000 {d}",
@@ -1640,7 +1638,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
         the textual patterns alone, rather than crashing or guessing at
         `os.getcwd()` (which would break `decide()`'s own purity)."""
         _main_repo, custom_hooks = self.setup_custom_hooks_repo(tmp_path)
-        decision = hook.decide(payload(command=f"rm -rf {custom_hooks}"), NO_RULES)
+        decision = hook.decide(payload(command=f"rm -r {custom_hooks}"), NO_RULES)
         assert decision.permission is None
 
     def test_a_non_repository_cwd_fails_safe_rather_than_crashing(
@@ -1650,7 +1648,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
         plain_dir.mkdir()
         hook._resolve_dynamic_hooks_dirs.cache_clear()
         decision = hook.decide(
-            payload(command="rm -rf /some/unrelated/path", cwd=str(plain_dir)),
+            payload(command="rm -r /some/unrelated/path", cwd=str(plain_dir)),
             NO_RULES,
         )
         assert decision.permission is None
@@ -1659,7 +1657,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
         hook._resolve_dynamic_hooks_dirs.cache_clear()
         decision = hook.decide(
             payload(
-                command="rm -rf /some/unrelated/path",
+                command="rm -r /some/unrelated/path",
                 cwd=str(Path("C:/definitely/does/not/exist/anywhere")),
             ),
             NO_RULES,
@@ -1729,7 +1727,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
     ) -> None:
         repo, real_dir = self._repo_with_relative_hooks_path(tmp_path, "../customhooks")
         hook._resolve_dynamic_hooks_dirs.cache_clear()
-        command = f"rm -rf {real_dir}"
+        command = f"rm -r {real_dir}"
         decision = hook.decide(payload(command=command, cwd=str(repo)), NO_RULES)
         assert decision.permission == "deny", command
 
@@ -1769,7 +1767,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         assert decision.permission == "deny", relative_command
 
         hook._resolve_dynamic_hooks_dirs.cache_clear()
-        absolute_command = f"rm -rf {real_dir}"
+        absolute_command = f"rm -r {real_dir}"
         decision2 = hook.decide(
             payload(command=absolute_command, cwd=str(subdir)), NO_RULES
         )
@@ -1796,7 +1794,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         assert decision.permission == "deny", relative_command
 
         hook._resolve_dynamic_hooks_dirs.cache_clear()
-        absolute_command = f"rm -rf {custom_hooks}"
+        absolute_command = f"rm -r {custom_hooks}"
         decision2 = hook.decide(
             payload(command=absolute_command, cwd=str(worktree)), NO_RULES
         )
@@ -1818,7 +1816,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
             tmp_path, "../customhooks"
         )
         decision = hook.decide(
-            payload(command="rm -rf ../some-other-sibling-dir", cwd=str(repo)),
+            payload(command="rm -r ../some-other-sibling-dir", cwd=str(repo)),
             NO_RULES,
         )
         assert decision.permission is None
@@ -1852,7 +1850,7 @@ class TestDG482FailSafeWhenGitItselfErrors:
 
         monkeypatch.setattr(hook, "run_git", raising_run_git)
         decision = hook.decide(
-            payload(command="rm -rf /tmp/x", cwd=str(tmp_path)), NO_RULES
+            payload(command="rm -r /tmp/x", cwd=str(tmp_path)), NO_RULES
         )
         assert decision.permission is None
 
@@ -1865,12 +1863,12 @@ class TestDG482HooksPathCommandSubstitution:
     @pytest.mark.parametrize(
         "command",
         [
-            "rm -rf $(git rev-parse --git-path hooks)",
-            "rm -rf `git rev-parse --git-path hooks`",
+            "rm -r $(git rev-parse --git-path hooks)",
+            "rm -r `git rev-parse --git-path hooks`",
             "mv $(git rev-parse --git-path hooks)/pre-commit /tmp/x",
             "echo bad > $(git rev-parse --git-path hooks)/pre-commit",
-            "rm -rf $(git rev-parse --git-common-dir)/hooks",
-            'rm -rf "$(git rev-parse --git-path hooks)"',
+            "rm -r $(git rev-parse --git-common-dir)/hooks",
+            'rm -r "$(git rev-parse --git-path hooks)"',
             "chmod -R 000 $(git rev-parse --git-path hooks)",
         ],
     )
@@ -1901,13 +1899,13 @@ class TestDG482HooksPathSubstitutionRound2:
         "command",
         [
             "echo x > $(git rev-parse --git-dir)/hooks/pre-push",
-            'rm -rf "$(git rev-parse --show-toplevel)/.git/hooks"',
+            'rm -r "$(git rev-parse --show-toplevel)/.git/hooks"',
             "tee `git rev-parse --git-dir`/hooks/pre-push < /dev/null",
             "cp x $(git rev-parse --absolute-git-dir)/hooks/pre-push",
             "echo x > $(  git   rev-parse   --git-dir  )/hooks/pre-push",
             "echo x > $(git rev-parse --absolute-git-dir)/hooks/pre-push",
             "mv a $(git rev-parse --git-common-dir)/hooks/pre-push",
-            "rm -rf `git rev-parse --show-toplevel`/.git/hooks",
+            "rm -r `git rev-parse --show-toplevel`/.git/hooks",
             'echo x > "$(git rev-parse --git-dir)"/hooks/pre-push',
         ],
     )
@@ -2018,11 +2016,11 @@ class TestDG482FalsePositivesStayAllowed:
     @pytest.mark.parametrize(
         "command",
         [
-            "rm -rf .githooks",
-            "rm -rf .git.hooks.txt",
-            "rm -rf src/hooks",
-            "rm -rf docs/hooks/x.md",
-            "rm -rf my.git/hooks-notes",
+            "rm -r .githooks",
+            "rm -r .git.hooks.txt",
+            "rm -r src/hooks",
+            "rm -r docs/hooks/x.md",
+            "rm -r my.git/hooks-notes",
         ],
     )
     def test_mutating_the_lookalike_paths_still_stays_allowed(self, command) -> None:
@@ -2039,7 +2037,7 @@ class TestDG482PerformanceAndCaching:
     def test_the_git_resolution_gate_skips_commands_with_no_path_token(self) -> None:
         assert hook._might_reference_protected_dir("git status") is False
         assert hook._might_reference_protected_dir("echo hello world") is False
-        assert hook._might_reference_protected_dir("rm -rf /tmp/x") is True
+        assert hook._might_reference_protected_dir("rm -r /tmp/x") is True
 
     def test_resolution_is_cached_across_repeated_calls(self, tmp_path: Path) -> None:
         main_repo = _init_repo(tmp_path / "main")
@@ -2060,7 +2058,7 @@ class TestDG482PerformanceAndCaching:
             "ls -la",
             "echo hello",
             "git log --oneline -5",
-            "rm -rf /tmp/scratch",
+            "rm -r /tmp/scratch",
             "cat README.md",
         ]
         started = time.monotonic()
@@ -2086,10 +2084,10 @@ class TestDG482NoStateLeaksBetweenCalls:
 
         hook._resolve_dynamic_hooks_dirs.cache_clear()
         decision_a = hook.decide(
-            payload(command=f"rm -rf {custom_a}", cwd=str(repo_a)), NO_RULES
+            payload(command=f"rm -r {custom_a}", cwd=str(repo_a)), NO_RULES
         )
         decision_b = hook.decide(
-            payload(command=f"rm -rf {custom_a}", cwd=str(repo_b)), NO_RULES
+            payload(command=f"rm -r {custom_a}", cwd=str(repo_b)), NO_RULES
         )
         assert decision_a.permission == "deny"
         assert decision_b.permission is None, (
