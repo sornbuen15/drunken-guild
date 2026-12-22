@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 import pytest
 
-from core import install
+from core import fs_safety, install
 
 REPO = Path(__file__).resolve().parent.parent
 SKILLS = REPO / "skills"
@@ -477,8 +477,8 @@ class TestEachWriteTimeCheckStandsOnItsOwn:
         (root / "real").mkdir(parents=True)
         symlink_or_skip(root / "alias", root / "real", directory=True)
 
-        with pytest.raises(install.InstallRefusedError):
-            install._assert_inside(root, root / "alias" / "SKILL.md")
+        with pytest.raises(fs_safety.InstallRefusedError):
+            fs_safety.assert_inside(root, root / "alias" / "SKILL.md")
 
     def test_the_resolve_check_refuses_when_the_walk_sees_nothing(
         self, tmp_path, monkeypatch
@@ -488,10 +488,10 @@ class TestEachWriteTimeCheckStandsOnItsOwn:
         outside = tmp_path / "outside"
         outside.mkdir()
         symlink_or_skip(root / "alias", outside, directory=True)
-        monkeypatch.setattr(install, "_behind_a_link", lambda *_a, **_k: None)
+        monkeypatch.setattr(fs_safety, "behind_a_link", lambda *_a, **_k: None)
 
-        with pytest.raises(install.InstallRefusedError):
-            install._assert_inside(root, root / "alias" / "SKILL.md")
+        with pytest.raises(fs_safety.InstallRefusedError):
+            fs_safety.assert_inside(root, root / "alias" / "SKILL.md")
 
 
 def _call_with_deadline(func: Callable[[], Any], seconds: float) -> Any:

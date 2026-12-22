@@ -9,7 +9,7 @@ is installed. These two subcommands fix that without depending on either.
 
 Explicit targets under ``tmp_path`` throughout; nothing here may reach the
 real ``~/.claude`` or the real settings file. ``TestHook`` stubs
-``resolve_hook_command`` everywhere it does not itself test resolution
+``resolve_command`` everywhere it does not itself test resolution
 (``TestResolveHookCommand``) or verification (``TestVerifyHookCommand``) —
 this machine's own venv has a real ``drunken-install`` next to the test
 runner, and a test asserting the exact command string must not depend on
@@ -54,7 +54,7 @@ def stub_resolve(monkeypatch):
     so none of them depend on whether this machine happens to have a real
     ``drunken-install`` next to the interpreter running the suite.
     """
-    monkeypatch.setattr(hook_registration, "resolve_hook_command", lambda: (BARE, True))
+    monkeypatch.setattr(hook_registration, "resolve_command", lambda spec: (BARE, True))
 
 
 class TestContext:
@@ -295,14 +295,18 @@ class TestHook:
         self, tmp_path: Path, stub_resolve
     ) -> None:
         settings_path = tmp_path / "settings.json"
-        plan = hook_registration.plan_hook(settings_path, remove=False)
+        plan = hook_registration.plan(
+            hook_registration.SESSION_HOOK, settings_path, remove=False
+        )
         assert plan.action == "add"
 
     def test_apply_writes_a_session_start_hook_entry(
         self, tmp_path: Path, stub_resolve
     ) -> None:
         settings_path = tmp_path / "settings.json"
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         commands = [
             h.get("command")
@@ -331,7 +335,9 @@ class TestHook:
             ),
             encoding="utf-8",
         )
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         assert data["permissions"]["deny"] == ["Bash(rm -rf:*)"]
         assert data["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "echo hi"
@@ -339,9 +345,13 @@ class TestHook:
 
     def test_is_idempotent(self, tmp_path: Path, stub_resolve) -> None:
         settings_path = tmp_path / "settings.json"
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         first = settings_path.read_text(encoding="utf-8")
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         second = settings_path.read_text(encoding="utf-8")
         assert first == second
 
@@ -365,24 +375,30 @@ class TestHook:
         new_path = tmp_path / "new" / exe_name
         monkeypatch.setattr(
             hook_registration,
-            "resolve_hook_command",
-            lambda: (f'"{old_path}" context', True),
+            "resolve_command",
+            lambda spec: (f'"{old_path}" context', True),
         )
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         monkeypatch.setattr(
             hook_registration,
-            "resolve_hook_command",
-            lambda: (f'"{new_path}" context', True),
+            "resolve_command",
+            lambda spec: (f'"{new_path}" context', True),
         )
-        plan = hook_registration.plan_hook(settings_path)
+        plan = hook_registration.plan(hook_registration.SESSION_HOOK, settings_path)
         assert plan.action == "already-present"
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         assert len(data["hooks"]["SessionStart"]) == 1
 
     def test_plan_only_does_not_write(self, tmp_path: Path, stub_resolve) -> None:
         settings_path = tmp_path / "settings.json"
-        hook_registration.apply_hook(settings_path, apply=False)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=False
+        )
         assert not settings_path.exists()
 
     def test_remove_undoes_exactly_the_guild_entry(
@@ -404,8 +420,12 @@ class TestHook:
             ),
             encoding="utf-8",
         )
-        hook_registration.apply_hook(settings_path, apply=True)
-        hook_registration.apply_hook(settings_path, apply=True, remove=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True, remove=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         commands = [
             h.get("command")
@@ -419,7 +439,9 @@ class TestHook:
         settings_path = tmp_path / "settings.json"
         settings_path.write_text("{ not json", encoding="utf-8")
         with pytest.raises(install.InstallRefusedError):
-            hook_registration.apply_hook(settings_path, apply=True)
+            hook_registration.apply(
+                hook_registration.SESSION_HOOK, settings_path, apply=True
+            )
         assert settings_path.read_text(encoding="utf-8") == "{ not json"
 
     def test_refuses_when_hooks_key_is_not_an_object(
@@ -428,7 +450,9 @@ class TestHook:
         settings_path = tmp_path / "settings.json"
         settings_path.write_text(json.dumps({"hooks": "nope"}), encoding="utf-8")
         with pytest.raises(install.InstallRefusedError):
-            hook_registration.apply_hook(settings_path, apply=True)
+            hook_registration.apply(
+                hook_registration.SESSION_HOOK, settings_path, apply=True
+            )
 
     def test_backs_up_the_original_before_the_first_change(
         self, tmp_path: Path, stub_resolve
@@ -438,7 +462,9 @@ class TestHook:
             json.dumps({"permissions": {"deny": []}}), encoding="utf-8"
         )
         original = settings_path.read_text(encoding="utf-8")
-        hook_registration.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         backups = list(tmp_path.glob("settings.json.bak-*"))
         assert len(backups) == 1
         assert backups[0].read_text(encoding="utf-8") == original
@@ -455,7 +481,7 @@ class TestHook:
 
         def racing_merge(settings, command, spec):
             # Simulates another process writing to the file in the window
-            # between apply_hook's first read and its atomic write.
+            # between apply's first read and its atomic write.
             settings_path.write_text(raced_content, encoding="utf-8")
             return {
                 **settings,
@@ -471,7 +497,9 @@ class TestHook:
 
         monkeypatch.setattr(hook_registration, "_merge_add", racing_merge)
         with pytest.raises(install.InstallRefusedError):
-            hook_registration.apply_hook(settings_path, apply=True)
+            hook_registration.apply(
+                hook_registration.SESSION_HOOK, settings_path, apply=True
+            )
         assert settings_path.read_text(encoding="utf-8") == raced_content
 
     def test_cli_hook_apply_then_plan_is_a_noop(
@@ -488,7 +516,7 @@ class TestHook:
 
 
 class TestIsGuildCommand:
-    """DG-513 round 2, HIGH: ``_is_guild_command`` used to be an unanchored
+    """DG-513 round 2, HIGH: ``is_ours`` used to be an unanchored
     substring match (``_GUILD_COMMAND_PATTERN.search()``), so a look-alike
     program name or a trailing shell fragment was accepted as *our* entry —
     and the doctor check would then execute whatever that command actually
@@ -498,47 +526,60 @@ class TestIsGuildCommand:
 
     def test_rejects_a_look_alike_program_name_with_a_prefix(self) -> None:
         assert (
-            hook_registration._is_guild_command('"not-drunken-install.exe" context')
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, '"not-drunken-install.exe" context'
+            )
             is False
         )
 
     def test_rejects_a_look_alike_program_name_in_a_directory(self) -> None:
         assert (
-            hook_registration._is_guild_command(
-                r'"C:\attacker\evil-drunken-install.exe" context'
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK,
+                r'"C:\attacker\evil-drunken-install.exe" context',
             )
             is False
         )
 
     def test_rejects_a_shell_injection_disguised_as_our_command(self) -> None:
         assert (
-            hook_registration._is_guild_command(
-                "cmd /c calc.exe & drunken-install.exe context"
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK,
+                "cmd /c calc.exe & drunken-install.exe context",
             )
             is False
         )
 
     def test_rejects_a_trailing_shell_fragment(self) -> None:
         assert (
-            hook_registration._is_guild_command("drunken-install context && rm x")
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, "drunken-install context && rm x"
+            )
             is False
         )
 
     def test_rejects_an_extra_argument(self) -> None:
         assert (
-            hook_registration._is_guild_command("drunken-install context extra")
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, "drunken-install context extra"
+            )
             is False
         )
 
     def test_accepts_the_bare_command(self) -> None:
         assert (
-            hook_registration._is_guild_command(hook_registration.GUILD_HOOK_FALLBACK)
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, hook_registration.GUILD_HOOK_FALLBACK
+            )
             is True
         )
 
     def test_accepts_case_insensitively(self) -> None:
         assert (
-            hook_registration._is_guild_command("DRUNKEN-INSTALL.EXE context") is True
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, "DRUNKEN-INSTALL.EXE context"
+            )
+            is True
         )
 
     @pytest.mark.skipif(
@@ -546,8 +587,9 @@ class TestIsGuildCommand:
     )
     def test_accepts_a_quoted_absolute_path_with_a_space_on_windows(self) -> None:
         assert (
-            hook_registration._is_guild_command(
-                r'"C:\Program Files\guild\drunken-install.exe" context'
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK,
+                r'"C:\Program Files\guild\drunken-install.exe" context',
             )
             is True
         )
@@ -559,15 +601,16 @@ class TestIsGuildCommand:
         platforms, since ``/`` is a path separator ``pathlib`` recognises
         everywhere."""
         assert (
-            hook_registration._is_guild_command(
-                "'/usr/local bin/drunken-install' context"
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK,
+                "'/usr/local bin/drunken-install' context",
             )
             is True
         )
 
     def test_basename_extraction_under_simulated_posix(self, monkeypatch) -> None:
         """This suite only ever runs on Windows; ``os.name`` is forced here
-        to prove ``_is_guild_command`` is correct on POSIX too, not just
+        to prove ``is_ours`` is correct on POSIX too, not just
         assumed. ``pathlib.Path`` dispatches to ``WindowsPath``/``PosixPath``
         by checking ``os.name`` at call time (verified separately, not
         cached at import), so this genuinely exercises POSIX basename
@@ -583,13 +626,15 @@ class TestIsGuildCommand:
         """
         monkeypatch.setattr(install.os, "name", "posix")
         assert (
-            hook_registration._is_guild_command(
-                "/usr/local/bin/drunken-install context"
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, "/usr/local/bin/drunken-install context"
             )
             is True
         )
         assert (
-            hook_registration._is_guild_command(r'"C:\old\drunken-install.exe" context')
+            hook_registration.is_ours(
+                hook_registration.SESSION_HOOK, r'"C:\old\drunken-install.exe" context'
+            )
             is False
         )
 
@@ -617,7 +662,9 @@ class TestIsGuildCommand:
             ),
             encoding="utf-8",
         )
-        hook_registration.apply_hook(settings_path, apply=True, remove=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True, remove=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         commands = [
             h.get("command")
@@ -628,7 +675,7 @@ class TestIsGuildCommand:
 
 
 class TestResolveHookCommand:
-    """DG-514 blocker B. ``resolve_hook_command`` must record the installation actually RUNNING
+    """DG-514 blocker B. ``resolve_command`` must record the installation actually RUNNING
     the call, not whichever ``drunken-install`` merely happens to be first on PATH — reproduced
     for real: running ``hook --apply`` from a venv's own executable recorded a different, older
     installation found by ``shutil.which`` first. The order is now (1) the running executable via
@@ -661,7 +708,9 @@ class TestResolveHookCommand:
             install.shutil, "which", lambda name: r"C:\bin\drunken-install.exe"
         )
 
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         assert str(running) in command
         assert r"C:\bin\drunken-install.exe" not in command
@@ -681,7 +730,9 @@ class TestResolveHookCommand:
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
 
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         recorded = command[: -len(" context")].strip('"')
         assert install.os.path.isabs(recorded), command
@@ -703,7 +754,9 @@ class TestResolveHookCommand:
         monkeypatch.setattr(install.sys, "argv", [argv0_without_suffix])
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
 
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         assert str(running) in command
 
@@ -723,7 +776,9 @@ class TestResolveHookCommand:
             install.shutil, "which", lambda name: r"C:\bin\drunken-install.exe"
         )
 
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         assert str(sibling_dir) in command
         assert r"C:\bin\drunken-install.exe" not in command
@@ -742,7 +797,9 @@ class TestResolveHookCommand:
             "which",
             lambda name: r"C:\Program Files\guild\drunken-install.exe",
         )
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         assert command.startswith('"C:\\Program Files\\guild\\drunken-install.exe"')
 
@@ -755,7 +812,9 @@ class TestResolveHookCommand:
         monkeypatch.setattr(
             install.shutil, "which", lambda name: r"C:\bin\drunken-install.exe"
         )
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         assert r"C:\bin\drunken-install.exe" in command
         assert command.endswith("context")
@@ -772,7 +831,9 @@ class TestResolveHookCommand:
         monkeypatch.setattr(
             install.sys, "executable", str(fake_python_dir / "python.exe")
         )
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is True
         assert "drunken-install" in command
 
@@ -781,7 +842,9 @@ class TestResolveHookCommand:
     ) -> None:
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
         monkeypatch.setattr(install.sys, "executable", str(tmp_path / "python.exe"))
-        command, resolved = hook_registration.resolve_hook_command()
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.SESSION_HOOK
+        )
         assert resolved is False
         assert command == BARE
 
@@ -789,7 +852,7 @@ class TestResolveHookCommand:
         self, tmp_path, monkeypatch, capsys
     ) -> None:
         monkeypatch.setattr(
-            hook_registration, "resolve_hook_command", lambda: (BARE, False)
+            hook_registration, "resolve_command", lambda spec: (BARE, False)
         )
         settings_path = tmp_path / "settings.json"
         install.main(["hook", "--settings", str(settings_path)])
@@ -806,39 +869,43 @@ class TestVerifyHookCommand:
             "{'hookEventName': 'SessionStart', 'additionalContext': 'x'}}))"
         )
         command = f'"{sys.executable}" -c "{script}"'
-        ok, reason = hook_registration.verify_hook_command(command)
+        ok, reason = hook_registration.verify(hook_registration.SESSION_HOOK, command)
         assert ok is True
         assert reason == ""
 
     def test_not_found_when_the_program_does_not_exist(self, tmp_path) -> None:
         missing = tmp_path / "does-not-exist-drunken-install.exe"
-        ok, reason = hook_registration.verify_hook_command(f'"{missing}" context')
+        ok, reason = hook_registration.verify(
+            hook_registration.SESSION_HOOK, f'"{missing}" context'
+        )
         assert ok is False
         assert "not found" in reason
 
     def test_bad_exit_code_when_the_version_is_too_old(self) -> None:
         script = "import sys; sys.exit(2)"
         command = f'"{sys.executable}" -c "{script}"'
-        ok, reason = hook_registration.verify_hook_command(command)
+        ok, reason = hook_registration.verify(hook_registration.SESSION_HOOK, command)
         assert ok is False
         assert "exited with code 2" in reason
 
     def test_bad_output_when_it_exits_zero_but_prints_nothing_useful(self) -> None:
         script = "print('not json at all')"
         command = f'"{sys.executable}" -c "{script}"'
-        ok, reason = hook_registration.verify_hook_command(command)
+        ok, reason = hook_registration.verify(hook_registration.SESSION_HOOK, command)
         assert ok is False
         assert "did not print" in reason
 
     def test_times_out_on_a_hanging_command(self) -> None:
         script = "import time; time.sleep(5)"
         command = f'"{sys.executable}" -c "{script}"'
-        ok, reason = hook_registration.verify_hook_command(command, timeout=0.2)
+        ok, reason = hook_registration.verify(
+            hook_registration.SESSION_HOOK, command, timeout=0.2
+        )
         assert ok is False
         assert "did not finish" in reason
 
     def test_empty_command_is_reported_rather_than_run(self) -> None:
-        ok, reason = hook_registration.verify_hook_command("")
+        ok, reason = hook_registration.verify(hook_registration.SESSION_HOOK, "")
         assert ok is False
         assert "no command" in reason
 
@@ -850,17 +917,22 @@ class TestIsTrustedHookCommand:
     own* binary — an attacker's file of the right name, anywhere else on
     disk, must not be run just because its name matches."""
 
-    def test_trusts_the_path_resolve_hook_command_would_itself_produce(
+    def test_trusts_the_path_resolve_command_would_itself_produce(
         self, tmp_path, monkeypatch
     ) -> None:
         real = tmp_path / "drunken-install.exe"
         real.write_bytes(b"")
         monkeypatch.setattr(
             hook_registration,
-            "resolve_hook_command",
-            lambda: (f'"{real}" context', True),
+            "resolve_command",
+            lambda spec: (f'"{real}" context', True),
         )
-        assert hook_registration.is_trusted_hook_command(f'"{real}" context') is True
+        assert (
+            hook_registration.is_trusted(
+                hook_registration.SESSION_HOOK, f'"{real}" context'
+            )
+            is True
+        )
 
     def test_trusts_a_path_shutil_which_would_itself_return(
         self, tmp_path, monkeypatch
@@ -868,10 +940,15 @@ class TestIsTrustedHookCommand:
         real = tmp_path / "drunken-install"
         real.write_bytes(b"")
         monkeypatch.setattr(
-            hook_registration, "resolve_hook_command", lambda: (BARE, False)
+            hook_registration, "resolve_command", lambda spec: (BARE, False)
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: str(real))
-        assert hook_registration.is_trusted_hook_command(f'"{real}" context') is True
+        assert (
+            hook_registration.is_trusted(
+                hook_registration.SESSION_HOOK, f'"{real}" context'
+            )
+            is True
+        )
 
     def test_does_not_trust_a_same_named_file_in_a_different_directory(
         self, tmp_path, monkeypatch
@@ -884,12 +961,15 @@ class TestIsTrustedHookCommand:
         attacker.write_bytes(b"")
         monkeypatch.setattr(
             hook_registration,
-            "resolve_hook_command",
-            lambda: (f'"{real}" context', True),
+            "resolve_command",
+            lambda spec: (f'"{real}" context', True),
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
         assert (
-            hook_registration.is_trusted_hook_command(f'"{attacker}" context') is False
+            hook_registration.is_trusted(
+                hook_registration.SESSION_HOOK, f'"{attacker}" context'
+            )
+            is False
         )
 
     def test_doctor_does_not_execute_an_untrusted_but_matching_command(
@@ -923,7 +1003,7 @@ class TestIsTrustedHookCommand:
             encoding="utf-8",
         )
         monkeypatch.setattr(
-            hook_registration, "resolve_hook_command", lambda: (BARE, False)
+            hook_registration, "resolve_command", lambda spec: (BARE, False)
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
 

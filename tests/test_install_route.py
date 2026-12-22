@@ -45,8 +45,24 @@ def make_agent(root: Path, name: str, description: str = "An agent.") -> None:
 @pytest.fixture
 def stub_resolve_route(monkeypatch):
     monkeypatch.setattr(
-        hook_registration, "resolve_route_hook_command", lambda: (BARE_ROUTE, True)
+        hook_registration, "resolve_command", lambda spec: (BARE_ROUTE, True)
     )
+
+
+@pytest.fixture
+def stub_resolve_session_and_route(monkeypatch):
+    """Like ``stub_resolve_route``, but for a full ``hook --apply`` CLI run that also plans the
+    SessionStart entry; the floor spec is left to resolve for real."""
+    real_resolve_command = hook_registration.resolve_command
+
+    def fake_resolve(spec):
+        if spec is hook_registration.SESSION_HOOK:
+            return (hook_registration.GUILD_HOOK_FALLBACK, True)
+        if spec is hook_registration.PROMPT_HOOK:
+            return (BARE_ROUTE, True)
+        return real_resolve_command(spec)
+
+    monkeypatch.setattr(hook_registration, "resolve_command", fake_resolve)
 
 
 # A prompt per SDLC step this ticket's keyword table must cover, Thai and English, and the
@@ -575,14 +591,18 @@ class TestRouteHook:
         self, tmp_path: Path, stub_resolve_route
     ) -> None:
         settings_path = tmp_path / "settings.json"
-        plan = hook_registration.plan_route_hook(settings_path, remove=False)
+        plan = hook_registration.plan(
+            hook_registration.PROMPT_HOOK, settings_path, remove=False
+        )
         assert plan.action == "add"
 
     def test_apply_writes_a_user_prompt_submit_entry(
         self, tmp_path: Path, stub_resolve_route
     ) -> None:
         settings_path = tmp_path / "settings.json"
-        hook_registration.apply_route_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.PROMPT_HOOK, settings_path, apply=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         commands = [
             h.get("command")
@@ -593,9 +613,13 @@ class TestRouteHook:
 
     def test_is_idempotent(self, tmp_path: Path, stub_resolve_route) -> None:
         settings_path = tmp_path / "settings.json"
-        hook_registration.apply_route_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.PROMPT_HOOK, settings_path, apply=True
+        )
         first = settings_path.read_text(encoding="utf-8")
-        hook_registration.apply_route_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.PROMPT_HOOK, settings_path, apply=True
+        )
         second = settings_path.read_text(encoding="utf-8")
         assert first == second
 
@@ -605,7 +629,9 @@ class TestRouteHook:
         settings_path = tmp_path / "settings.json"
         settings_path.write_text(json.dumps({"permissions": {}}), encoding="utf-8")
         original = settings_path.read_text(encoding="utf-8")
-        hook_registration.apply_route_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.PROMPT_HOOK, settings_path, apply=True
+        )
         backups = list(tmp_path.glob("settings.json.bak-*"))
         assert len(backups) == 1
         assert backups[0].read_text(encoding="utf-8") == original
@@ -629,8 +655,12 @@ class TestRouteHook:
             ),
             encoding="utf-8",
         )
-        hook_registration.apply_route_hook(settings_path, apply=True)
-        hook_registration.apply_route_hook(settings_path, apply=True, remove=True)
+        hook_registration.apply(
+            hook_registration.PROMPT_HOOK, settings_path, apply=True
+        )
+        hook_registration.apply(
+            hook_registration.PROMPT_HOOK, settings_path, apply=True, remove=True
+        )
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         commands = [
             h.get("command")
@@ -642,32 +672,31 @@ class TestRouteHook:
 
     def test_a_look_alike_route_command_is_rejected(self) -> None:
         assert (
-            hook_registration._is_guild_route_command('"not-drunken-install.exe" route')
+            hook_registration.is_ours(
+                hook_registration.PROMPT_HOOK, '"not-drunken-install.exe" route'
+            )
             is False
         )
 
     def test_an_extra_argument_is_rejected(self) -> None:
         assert (
-            hook_registration._is_guild_route_command("drunken-install route extra")
+            hook_registration.is_ours(
+                hook_registration.PROMPT_HOOK, "drunken-install route extra"
+            )
             is False
         )
 
     def test_accepts_the_bare_route_command(self) -> None:
         assert (
-            hook_registration._is_guild_route_command(
-                hook_registration.GUILD_ROUTE_FALLBACK
+            hook_registration.is_ours(
+                hook_registration.PROMPT_HOOK, hook_registration.GUILD_ROUTE_FALLBACK
             )
             is True
         )
 
     def test_cli_hook_apply_merges_both_session_and_route_entries(
-        self, tmp_path: Path, stub_resolve_route, monkeypatch, capsys
+        self, tmp_path: Path, stub_resolve_session_and_route, capsys
     ) -> None:
-        monkeypatch.setattr(
-            hook_registration,
-            "resolve_hook_command",
-            lambda: (hook_registration.GUILD_HOOK_FALLBACK, True),
-        )
         settings_path = tmp_path / "settings.json"
         code = install.main(["hook", "--settings", str(settings_path), "--apply"])
         assert code == 0
@@ -676,13 +705,8 @@ class TestRouteHook:
         assert "UserPromptSubmit" in data["hooks"]
 
     def test_cli_hook_apply_then_apply_again_is_idempotent_for_both_entries(
-        self, tmp_path: Path, stub_resolve_route, monkeypatch
+        self, tmp_path: Path, stub_resolve_session_and_route
     ) -> None:
-        monkeypatch.setattr(
-            hook_registration,
-            "resolve_hook_command",
-            lambda: (hook_registration.GUILD_HOOK_FALLBACK, True),
-        )
         settings_path = tmp_path / "settings.json"
         install.main(["hook", "--settings", str(settings_path), "--apply"])
         first = settings_path.read_text(encoding="utf-8")
@@ -691,13 +715,8 @@ class TestRouteHook:
         assert first == second
 
     def test_cli_hook_remove_removes_both_entries(
-        self, tmp_path: Path, stub_resolve_route, monkeypatch
+        self, tmp_path: Path, stub_resolve_session_and_route
     ) -> None:
-        monkeypatch.setattr(
-            hook_registration,
-            "resolve_hook_command",
-            lambda: (hook_registration.GUILD_HOOK_FALLBACK, True),
-        )
         settings_path = tmp_path / "settings.json"
         install.main(["hook", "--settings", str(settings_path), "--apply"])
         install.main(["hook", "--settings", str(settings_path), "--apply", "--remove"])
@@ -706,18 +725,21 @@ class TestRouteHook:
 
 
 class TestIsTrustedRouteHookCommand:
-    def test_trusts_the_path_resolve_route_hook_command_would_itself_produce(
+    def test_trusts_the_path_resolve_command_would_itself_produce(
         self, tmp_path, monkeypatch
     ) -> None:
         real = tmp_path / "drunken-install.exe"
         real.write_bytes(b"")
         monkeypatch.setattr(
             hook_registration,
-            "resolve_route_hook_command",
-            lambda: (f'"{real}" route', True),
+            "resolve_command",
+            lambda spec: (f'"{real}" route', True),
         )
         assert (
-            hook_registration.is_trusted_route_hook_command(f'"{real}" route') is True
+            hook_registration.is_trusted(
+                hook_registration.PROMPT_HOOK, f'"{real}" route'
+            )
+            is True
         )
 
     def test_does_not_trust_a_same_named_file_in_a_different_directory(
@@ -731,12 +753,14 @@ class TestIsTrustedRouteHookCommand:
         attacker.write_bytes(b"")
         monkeypatch.setattr(
             hook_registration,
-            "resolve_route_hook_command",
-            lambda: (f'"{real}" route', True),
+            "resolve_command",
+            lambda spec: (f'"{real}" route', True),
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
         assert (
-            hook_registration.is_trusted_route_hook_command(f'"{attacker}" route')
+            hook_registration.is_trusted(
+                hook_registration.PROMPT_HOOK, f'"{attacker}" route'
+            )
             is False
         )
 
@@ -752,17 +776,19 @@ class TestVerifyRouteHookCommand:
             f"print(i.route_json(json.load(sys.stdin).get('prompt',''), r'{skills}', r'{agents}'))"
         )
         command = f'"{sys.executable}" -c "{script}"'
-        ok, reason = hook_registration.verify_route_hook_command(command)
+        ok, reason = hook_registration.verify(hook_registration.PROMPT_HOOK, command)
         assert ok is True, reason
 
     def test_empty_command_is_reported_rather_than_run(self) -> None:
-        ok, reason = hook_registration.verify_route_hook_command("")
+        ok, reason = hook_registration.verify(hook_registration.PROMPT_HOOK, "")
         assert ok is False
         assert "no command" in reason
 
     def test_not_found_when_the_program_does_not_exist(self, tmp_path) -> None:
         missing = tmp_path / "does-not-exist-drunken-install.exe"
-        ok, reason = hook_registration.verify_route_hook_command(f'"{missing}" route')
+        ok, reason = hook_registration.verify(
+            hook_registration.PROMPT_HOOK, f'"{missing}" route'
+        )
         assert ok is False
         assert "not found" in reason
 
@@ -806,7 +832,7 @@ class TestDoctorPromptHookCheck:
             encoding="utf-8",
         )
         monkeypatch.setattr(
-            hook_registration, "resolve_route_hook_command", lambda: (BARE_ROUTE, False)
+            hook_registration, "resolve_command", lambda spec: (BARE_ROUTE, False)
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
 

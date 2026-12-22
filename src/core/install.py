@@ -29,33 +29,25 @@ import os
 import shutil
 import sys
 import sysconfig
-import tempfile
 from dataclasses import dataclass, field
 from importlib import util as importlib_util
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, Optional, Sequence
 
-from . import routing
-from .errors import DrunkenError, ValidationError
+from . import hook_registration, routing
+from .errors import DrunkenError
+from .fs_safety import InstallRefusedError, atomic_write
+from .fs_safety import behind_a_link as _behind_a_link
+from .fs_safety import is_link as _is_link
 
 if TYPE_CHECKING:
-    # DG-518: `orphans` is imported lazily at call time everywhere else in
-    # this module (`core.doctor` imports `core.install`, so a module-level
-    # import here would be circular) -- this branch never runs, it only
-    # gives mypy the names used in the type hints below.
+    # `orphans` is imported lazily at call time everywhere else in this module (`core.doctor`
+    # imports `core.install`, so a module-level import here would be circular) -- this branch
+    # never runs, it only gives mypy the names used in the type hints below.
     from . import orphans as orphans_types
-
-    # hook_registration imports InstallRefusedError/_is_link/_assert_inside from this module at
-    # its own top level; importing it back here for real would cycle, so this name is for mypy
-    # only -- `from __future__ import annotations` keeps every annotation below unevaluated.
-    from .hook_registration import HookPlan
 
 #: Where a source checkout keeps the skills when ``drunken_skills`` is not importable.
 _SOURCE_TREE = Path(__file__).resolve().parent.parent.parent
-
-
-class InstallRefusedError(ValidationError):
-    """The run was refused before it changed anything."""
 
 
 @dataclass
@@ -248,36 +240,6 @@ def _differs(source: Path, target: Path) -> bool:
     return not target.is_file() or _digest(source) != _digest(target)
 
 
-#: Windows marks symlinks, junctions and every other reparse point with this attribute bit.
-_REPARSE_POINT = 0x400
-
-
-def _is_link(path: Path) -> bool:
-    """True for a symlink, and on Windows for a junction or any other reparse point.
-
-    ``Path.is_symlink()`` is False for a junction (checked on this Windows/Python build), and a
-    junction used as the install target was written straight through (review of #186). A reparse
-    point is treated as a link here, the conservative direction: the tool refuses and says so.
-    """
-    if path.is_symlink():
-        return True
-    try:
-        attributes = getattr(os.lstat(path), "st_file_attributes", 0)
-    except OSError:
-        return False
-    return bool(attributes & _REPARSE_POINT)
-
-
-def _behind_a_link(target_root: Path, path: Path) -> Optional[Path]:
-    """The first link on the way from *target_root* (exclusive) down to *path*, if any."""
-    current = path
-    while current != target_root and target_root in current.parents:
-        if _is_link(current):
-            return current
-        current = current.parent
-    return None
-
-
 def _plan_skill(name: str, src: Path, target_root: Path) -> SkillAction:
     dest = target_root / name
     rels = _files_in(src)
@@ -293,53 +255,12 @@ def _plan_skill(name: str, src: Path, target_root: Path) -> SkillAction:
     return SkillAction(name, "updated" if changed else "unchanged", changed)
 
 
-def _assert_inside(root: Path, target: Path) -> None:
-    """Refuse to write *target* unless nothing between *root* and it is a link and it stays inside *root*.
-
-    Checked again here, at write time, not only while planning: a link planted between the plan and
-    the write (review of #186, reproduced) would otherwise be followed. The root itself counts: a
-    link planted AS the root makes every path below it resolve "inside" it.
-    """
-    if _is_link(root):
-        raise InstallRefusedError(
-            f"{root} became a link while installing; refusing to write through it.",
-            remediation="Nothing more was written; check what changed the target and run this again.",
-        )
-    link = _behind_a_link(root, target)
-    if link is not None:
-        raise InstallRefusedError(
-            f"{link} became a link while installing; refusing to write through it.",
-            remediation="Nothing more was written; check what changed the target and run this again.",
-        )
-    resolved_root = root.resolve()
-    resolved_parent = target.parent.resolve()
-    if (
-        resolved_root != resolved_parent
-        and resolved_root not in resolved_parent.parents
-    ):
-        raise InstallRefusedError(
-            f"{target} resolves outside {root}; refusing to write it.",
-            remediation="Nothing more was written.",
-        )
-
-
 def _write_atomic(source: Path, target: Path, root: Path) -> None:
-    _assert_inside(root, target)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    _assert_inside(root, target)
-    if _is_link(target):
-        raise InstallRefusedError(
-            f"{target} is a link.", remediation="Nothing more was written."
-        )
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".drunken-install-")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(source.read_bytes())
-        shutil.copymode(source, tmp_name)
-        os.replace(tmp_name, target)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    def write(tmp_path: Path) -> None:
+        tmp_path.write_bytes(source.read_bytes())
+        shutil.copymode(source, tmp_path)
+
+    atomic_write(target, root, write)
 
 
 def _apply_skill(action: SkillAction, src: Path, target_root: Path) -> None:
@@ -985,33 +906,28 @@ def default_settings_path() -> Path:
 
 
 def _print_hook_plan(
-    plan: HookPlan,
+    hook_plan: hook_registration.HookPlan,
+    spec: hook_registration.HookSpec,
     *,
     apply: bool,
-    event: str,
-    fallback: str,
-    print_settings_line: bool = True,
+    print_settings_line: bool,
 ) -> None:
-    # Lazy, not module-level: `hook_registration` imports from this module at its own top
-    # level, so importing it back at install.py's top level would cycle.
-    from . import hook_registration
-
     if print_settings_line:
-        print(f"settings : {plan.settings_path}")
+        print(f"settings : {hook_plan.settings_path}")
     labels = {
         "add": "would add" if not apply else "added",
         "already-present": "already present",
         "remove": "would remove" if not apply else "removed",
         "not-present": "not present (nothing to remove)",
-        "refused": f"refused — {plan.reason}",
+        "refused": f"refused — {hook_plan.reason}",
     }
-    command = plan.command or fallback
-    print(f"{event} hook ({command}): {labels[plan.action]}")
-    if plan.action == "add" and not plan.resolved:
+    command = hook_plan.command or spec.fallback
+    print(f"{spec.event} hook ({command}): {labels[hook_plan.action]}")
+    if hook_plan.action == "add" and not hook_plan.resolved:
         print(f"  WARNING: {hook_registration._unresolved_warning()}")
-    elif plan.action == "add" and plan.reason and not apply:
-        print(f"  {plan.reason}")
-    if not apply and plan.action in ("add", "remove"):
+    elif hook_plan.action == "add" and hook_plan.reason and not apply:
+        print(f"  {hook_plan.reason}")
+    if not apply and hook_plan.action in ("add", "remove"):
         print("dry run  : nothing was written. Add --apply to write it.")
 
 
@@ -1038,44 +954,19 @@ def _run_hook(args: argparse.Namespace) -> int:
     """``drunken-install hook``: the SessionStart hook (``context``), the UserPromptSubmit
     hook (``route``) and the PreToolUse deny floor (``drunken-hook``) are merged together by one
     ``--apply``/``--remove`` — one settings file, the same plan-first/backup/idempotent safety
-    for all three (DG-515 SCOPE: "hook --apply also merges the UserPromptSubmit entry";
-    DG-584 added the floor)."""
-    from . import hook_registration
-
+    for all three."""
     settings_path = (
         Path(args.settings).expanduser() if args.settings else default_settings_path()
     )
-    session_plan = hook_registration.apply_hook(
-        settings_path, apply=args.apply, remove=args.remove
-    )
-    _print_hook_plan(
-        session_plan,
-        apply=args.apply,
-        event="SessionStart",
-        fallback=hook_registration.GUILD_HOOK_FALLBACK,
-    )
-    route_plan = hook_registration.apply_route_hook(
-        settings_path, apply=args.apply, remove=args.remove
-    )
-    _print_hook_plan(
-        route_plan,
-        apply=args.apply,
-        event="UserPromptSubmit",
-        fallback=hook_registration.GUILD_ROUTE_FALLBACK,
-        print_settings_line=False,
-    )
-    # DG-584: the deny floor, user-level, so it holds in every project.
-    floor_plan = hook_registration.apply_floor_hook(
-        settings_path, apply=args.apply, remove=args.remove
-    )
-    _print_hook_plan(
-        floor_plan,
-        apply=args.apply,
-        event="PreToolUse",
-        fallback=hook_registration.GUILD_FLOOR_FALLBACK,
-        print_settings_line=False,
-    )
-    actions = (session_plan.action, route_plan.action, floor_plan.action)
+    actions = []
+    for index, spec in enumerate(hook_registration.ALL_HOOKS):
+        hook_plan = hook_registration.apply(
+            spec, settings_path, apply=args.apply, remove=args.remove
+        )
+        _print_hook_plan(
+            hook_plan, spec, apply=args.apply, print_settings_line=(index == 0)
+        )
+        actions.append(hook_plan.action)
     return 1 if "refused" in actions else 0
 
 

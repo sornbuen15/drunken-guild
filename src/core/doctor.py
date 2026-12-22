@@ -1322,173 +1322,132 @@ def unreachable_skills(
     return unreachable
 
 
-def _check_session_hook(report: Report, settings_path: Optional[Path] = None) -> None:
-    """Whether a session is routed to the guild's own skills and agents at all.
+@dataclass(frozen=True)
+class _HookCheckText:
+    """What differs between the three checks below; the steps are identical for all three."""
 
-    DG-session-routing: a real session did all the work itself and called no
-    skill and no agent, because nothing at session start told it to — a
-    project's own ``AGENTS.md`` can be absent (a fresh ``git worktree``), and
-    no ``SessionStart`` hook was installed anywhere. ``drunken-install hook
-    --apply`` is the fix; this is the check that notices it has not been run.
+    check_name: str
+    severity: Literal[
+        "warn", "fail"
+    ]  # shared by this hook's missing/untrusted/broken cases
+    missing: str
+    untrusted: str
+    ok: str
+    broken: str
+    broken_remediation: str
 
-    Unreadable settings is a **skip**, not a warning: a file this tool cannot
-    parse is one Claude Code may not be reading either, and the actionable
-    advice is "open it and look", not the fix command below, which would not
-    help.
 
-    DG-513 item 1: presence in the file is not the same as it working — the
-    recorded program can be missing, moved, or too old to have the
-    ``context`` subcommand at all, and every one of those fails *silently*
-    at session start. So once an entry is found, it is actually run, with a
-    short timeout, and checked for the JSON a working one prints.
+_SESSION_HOOK_TEXT = _HookCheckText(
+    check_name="routes.session_hook",
+    severity="warn",
+    missing="No SessionStart hook for the guild in {path}.",
+    untrusted="The SessionStart entry in {path} points at {command!r}, which is not this "
+    "installation's drunken-install; not executed.",
+    ok="SessionStart hook present in {path} and runs correctly.",
+    broken="SessionStart hook in {path} does not work: {reason}.",
+    broken_remediation="drunken-install hook --apply",
+)
 
-    DG-513 round 2: that execution is itself a surface. Before running
-    anything, the recorded program must resolve to *this installation's
-    own* ``drunken-install`` (:func:`core.hook_registration.is_trusted_hook_command`)
-    — a same-named file anywhere else on disk is reported, never run.
+_PROMPT_HOOK_TEXT = _HookCheckText(
+    check_name="routes.prompt_hook",
+    severity="warn",
+    missing="No UserPromptSubmit hook for the guild in {path}.",
+    untrusted="The UserPromptSubmit entry in {path} points at {command!r}, which is not this "
+    "installation's drunken-install; not executed.",
+    ok="UserPromptSubmit hook present in {path} and runs correctly.",
+    broken="UserPromptSubmit hook in {path} does not work: {reason}.",
+    broken_remediation="drunken-install hook --apply",
+)
+
+_FLOOR_HOOK_TEXT = _HookCheckText(
+    check_name="safety.floor_hook",
+    severity="fail",
+    missing="No PreToolUse deny floor (drunken-hook) in {path}; no project is protected.",
+    untrusted="The PreToolUse floor entry in {path} points at {command!r}, which is not this "
+    "installation's drunken-hook; not executed.",
+    ok="PreToolUse deny floor present in {path} and denies a Read of .env.",
+    broken="PreToolUse deny floor in {path} does not protect: {reason}.",
+    broken_remediation="Reinstall the guild, then drunken-install hook --apply",
+)
+
+
+def _check_hook(
+    report: Report,
+    spec: hook_registration.HookSpec,
+    text: _HookCheckText,
+    settings_path: Optional[Path],
+) -> None:
+    """Whether *spec*'s hook is registered, points at this installation, and actually works.
+
+    Unreadable settings is a **skip**, not a warning: a file this tool cannot parse is one
+    Claude Code may not be reading either, and the actionable advice is "open it and look", not
+    the fix command below, which would not help.
+
+    Presence in the file is not the same as it working -- the recorded program can be missing,
+    moved, or too old to carry the subcommand/behaviour at all, and every one of those fails
+    *silently* wherever the hook runs. So once an entry is found, it is actually run, with a
+    short timeout, and checked for the output a working one prints.
+
+    That execution is itself a surface: before running anything, the recorded program must
+    resolve to *this installation's own* copy (:func:`core.hook_registration.is_trusted`) -- a
+    same-named file anywhere else on disk is reported, never run.
     """
     path = (
         settings_path if settings_path is not None else install.default_settings_path()
     )
-    plan = hook_registration.plan_hook(path, remove=False)
+    plan = hook_registration.plan(spec, path, remove=False)
     if plan.action == "refused":
-        report.add("routes.session_hook", "skip", f"{path}: {plan.reason}")
+        report.add(text.check_name, "skip", f"{path}: {plan.reason}")
         return
     if plan.action != "already-present":
         report.add(
-            "routes.session_hook",
-            "warn",
-            f"No SessionStart hook for the guild in {path}.",
+            text.check_name,
+            text.severity,
+            text.missing.format(path=path),
             remediation="drunken-install hook --apply",
         )
         return
-    if not hook_registration.is_trusted_hook_command(plan.command):
+    if not hook_registration.is_trusted(spec, plan.command):
         report.add(
-            "routes.session_hook",
-            "warn",
-            f"The SessionStart entry in {path} points at {plan.command!r}, which is "
-            "not this installation's drunken-install; not executed.",
+            text.check_name,
+            text.severity,
+            text.untrusted.format(path=path, command=plan.command),
             remediation="drunken-install hook --apply",
         )
         return
-    ok, reason = hook_registration.verify_hook_command(plan.command)
+    ok, reason = hook_registration.verify(spec, plan.command)
     if ok:
-        report.add(
-            "routes.session_hook",
-            "ok",
-            f"SessionStart hook present in {path} and runs correctly.",
-        )
+        report.add(text.check_name, "ok", text.ok.format(path=path))
         return
     report.add(
-        "routes.session_hook",
-        "warn",
-        f"SessionStart hook in {path} does not work: {reason}.",
-        remediation="drunken-install hook --apply",
+        text.check_name,
+        text.severity,
+        text.broken.format(path=path, reason=reason),
+        remediation=text.broken_remediation,
+    )
+
+
+def _check_session_hook(report: Report, settings_path: Optional[Path] = None) -> None:
+    """Whether a session is routed to the guild's own skills and agents at all -- a real
+    session once did all the work itself and called no skill or agent, because nothing at
+    session start told it to. ``drunken-install hook --apply`` is the fix."""
+    _check_hook(
+        report, hook_registration.SESSION_HOOK, _SESSION_HOOK_TEXT, settings_path
     )
 
 
 def _check_prompt_hook(report: Report, settings_path: Optional[Path] = None) -> None:
-    """Whether a prompt mid-session is routed to the guild's skills at all — DG-515.
-
-    The ``UserPromptSubmit`` twin of :func:`_check_session_hook`: a ``SessionStart`` hook only
-    speaks once, at the top of a session, and the FINDING that opened DG-515 measured 0 Skill
-    calls across 24 runs on an existing project once that single nudge had scrolled out of
-    context. ``drunken-install hook --apply`` writes this entry too (merged with the
-    SessionStart one); this is the check that notices it has not been run, or that the recorded
-    command does not actually work — same two-layer reasoning as the SessionStart check
-    (identify the shape, then trust only this installation's own binary before ever running it).
-    """
-    path = (
-        settings_path if settings_path is not None else install.default_settings_path()
-    )
-    plan = hook_registration.plan_route_hook(path, remove=False)
-    if plan.action == "refused":
-        report.add("routes.prompt_hook", "skip", f"{path}: {plan.reason}")
-        return
-    if plan.action != "already-present":
-        report.add(
-            "routes.prompt_hook",
-            "warn",
-            f"No UserPromptSubmit hook for the guild in {path}.",
-            remediation="drunken-install hook --apply",
-        )
-        return
-    if not hook_registration.is_trusted_route_hook_command(plan.command):
-        report.add(
-            "routes.prompt_hook",
-            "warn",
-            f"The UserPromptSubmit entry in {path} points at {plan.command!r}, which is "
-            "not this installation's drunken-install; not executed.",
-            remediation="drunken-install hook --apply",
-        )
-        return
-    ok, reason = hook_registration.verify_route_hook_command(plan.command)
-    if ok:
-        report.add(
-            "routes.prompt_hook",
-            "ok",
-            f"UserPromptSubmit hook present in {path} and runs correctly.",
-        )
-        return
-    report.add(
-        "routes.prompt_hook",
-        "warn",
-        f"UserPromptSubmit hook in {path} does not work: {reason}.",
-        remediation="drunken-install hook --apply",
-    )
+    """Whether a prompt mid-session is routed to the guild's skills at all -- the
+    ``UserPromptSubmit`` twin of :func:`_check_session_hook`: a ``SessionStart`` hook only
+    speaks once, at the top of a session."""
+    _check_hook(report, hook_registration.PROMPT_HOOK, _PROMPT_HOOK_TEXT, settings_path)
 
 
 def _check_floor_hook(report: Report, settings_path: Optional[Path] = None) -> None:
-    """Whether the deny floor guards every project from the user-level settings -- DG-584.
-
-    Before DG-584 nothing registered ``drunken-hook`` outside a project that tracked
-    ``.claude/settings.json``, which REQ-019 forbids, so the floor protected no guild project
-    and no check said so. A ``fail``, not a ``warn`` like the routing hooks: a missing route
-    costs a nudge; a missing floor lets an agent read ``.env``.
-
-    Same two layers as :func:`_check_prompt_hook` -- identify the shape, then trust only this
-    installation's own ``drunken-hook`` before running anything -- and the run is a probe a
-    working floor must deny (:func:`core.hook_registration.verify_floor_hook_command`), so a recorded
-    floor too old to carry the secret floor reads as not OK rather than present.
-    """
-    path = (
-        settings_path if settings_path is not None else install.default_settings_path()
-    )
-    plan = hook_registration.plan_floor_hook(path, remove=False)
-    if plan.action == "refused":
-        report.add("safety.floor_hook", "skip", f"{path}: {plan.reason}")
-        return
-    if plan.action != "already-present":
-        report.add(
-            "safety.floor_hook",
-            "fail",
-            f"No PreToolUse deny floor (drunken-hook) in {path}; no project is protected.",
-            remediation="drunken-install hook --apply",
-        )
-        return
-    if not hook_registration.is_trusted_floor_hook_command(plan.command):
-        report.add(
-            "safety.floor_hook",
-            "fail",
-            f"The PreToolUse floor entry in {path} points at {plan.command!r}, which is "
-            "not this installation's drunken-hook; not executed.",
-            remediation="drunken-install hook --apply",
-        )
-        return
-    ok, reason = hook_registration.verify_floor_hook_command(plan.command)
-    if ok:
-        report.add(
-            "safety.floor_hook",
-            "ok",
-            f"PreToolUse deny floor present in {path} and denies a Read of .env.",
-        )
-        return
-    report.add(
-        "safety.floor_hook",
-        "fail",
-        f"PreToolUse deny floor in {path} does not protect: {reason}.",
-        remediation="Reinstall the guild, then drunken-install hook --apply",
-    )
+    """Whether the deny floor guards every project from the user-level settings. A ``fail``,
+    not a ``warn`` like the routing hooks: a missing route costs a nudge; a missing floor lets
+    an agent read ``.env``."""
+    _check_hook(report, hook_registration.FLOOR_HOOK, _FLOOR_HOOK_TEXT, settings_path)
 
 
 #: How many orphans to name before summarising, matching :data:`_STALE_NAMES_SHOWN`.
