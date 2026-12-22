@@ -9,7 +9,7 @@ may do; silence from a fence is not permission.
 
 | Fence | Rule it carries | Checked by | Exit |
 |---|---|---|---|
-| Secret floor | secrets (`.env*`, `~/.drunken`, age keys, `op read`, `op item get`) are not read or written | `drunken-hook`, built in (DG-577) | the Boss handles the secret |
+| Secret floor | no tool shows an agent the text of a secret: a `.env` file, `~/.drunken`, a tool's sign-in file, a private key, or a value asked of `op`, `gh`, `sops` and the like. `Read`, `Edit`, `Grep`, uploads, the shells, `Monitor` and the app's terminal are all read | `drunken-hook`, built in, `src/core/secret_access.py` | the Boss handles the secret |
 | Settings deny | the project's own deny list: force push, hard reset, `git clean -fd`, `rm -rf`, release CI, secret tooling | `drunken-hook` reading `.claude/settings.json` | the Boss runs it |
 | Unreadable call | a call with no command or path is not waved through | `drunken-hook` (DG-321) | resend the call with its command or path |
 | Hook bypass | git hooks are not skipped or disabled, from the `Bash` tool or the `PowerShell` one, typed directly or hidden behind a wrapper | `drunken-hook` (DG-465, widened to `PowerShell` and wrappers by DG-601) | the Boss runs it |
@@ -24,6 +24,27 @@ may do; silence from a fence is not permission.
 | Secrets in commits | no credential enters a commit | CI secret scan (gitleaks), full history | the Boss rotates the secret |
 | Ticket ids in new code | a line a pull request ADDS in `src/`, `tests/`, `scripts/`, `templates/` or `.github/` never cites a ticket or requirement id; existing references stay (a ratchet) | CI, `scripts/check_ticket_refs.py`; it warns and does not block | mark the line `ticket-ref-ok: <reason>` when it genuinely must hold the id, with a real reason |
 | Local gates in CI | every hook `.pre-commit-config.yaml` installs locally also runs on every push and pull request, not only on a machine that has it installed | CI, `pre-commit run --all-files` in the `security` job | fix the violation; a hook that cannot run in CI is named below instead |
+
+## Where a secret is kept
+
+A fence reads the text of a call; it cannot stop a script that opens a file. What protects a secret
+is that no readable copy of it is on the disk. Choose the first row that fits.
+
+| Secret | Keep it | What an agent can reach |
+|---|---|---|
+| A token one program needs: Jira, a webhook, an API | in 1Password; the registry or the `.env` file holds `op://vault/item/field`, and `op run` or the guild's own resolver hands over the value | the reference, not the value, until the owner unlocks 1Password |
+| A value that only works on this machine: a local database, a development `APP_KEY` | in the project's `.env`, ignored by Git, never the production value | the floor refuses printing it; assume a script could read it |
+| A tool's own sign-in: `gh`, `aws`, Claude Code, Codex | where the tool keeps it, in the system's credential store when it offers one | the floor refuses opening the file or asking for the token |
+| A private key: SSH, age | an agent that holds the key, such as 1Password's for SSH; otherwise a file only the owner can read | using the key, not its text |
+
+Rules for both people and agents:
+
+- To see whether a key is set, use `grep -c '^KEY=' .env`. To use a secret, start the program that
+  needs it; do not print it first.
+- A value that reached a conversation, a log or a commit is no longer secret. Replace it at its
+  source, then remove the copy.
+- A plain-text secret file, such as `~/.drunken/secrets.json`, is a step on the way to the first
+  row. Delete it once nothing refers to it.
 
 ## Ticket ids and local gates in CI
 

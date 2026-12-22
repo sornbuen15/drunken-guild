@@ -690,6 +690,26 @@ def segments(
     return _segments(command, powershell)
 
 
+def program_name(word: str) -> str:
+    """The program *word* starts, without its folder or ``.exe``."""
+    return _program(word)
+
+
+def command_words(segment: str) -> list[str]:
+    """The words of *segment*, from the program it runs."""
+    return _strip_prefixes(_words(segment))
+
+
+def words_as_typed(command: str, powershell: bool = False) -> list[list[str]]:
+    """The words of each command *command* runs, with the assignments and
+    prefix programs (``env``, ``sudo``) that :func:`segments` leaves out."""
+    return [
+        _words(segment)
+        for line in inner_lines(command, powershell)
+        for _operator, segment in pr.segments_with_leading_operator(line)
+    ]
+
+
 def inner_lines(command: str, powershell: bool = False) -> list[str]:
     """Every distinct command line a wrapper (or the top level) runs for
     *command* -- the top-level text and each wrapper's own inner body, on
