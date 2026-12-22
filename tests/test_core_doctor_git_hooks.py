@@ -106,7 +106,7 @@ def _write_hook(hooks_dir, name: str, executable: bool = True) -> None:
 def _write_native_pre_push_hook(hooks_dir_path) -> None:
     """A stand-in for `drunken-init --install-git-hooks` (DG-479): writes
     the REAL, byte-identical shipped template -- not a fabricated stand-in
-    -- so `doctor._native_pre_push_status`'s content check (round 2 fix:
+    -- so `doctor_git_hooks._native_pre_push_status`'s content check (round 2 fix:
     stale/modified content fails even with the marker present) agrees this
     is a genuine, untouched install. Earlier revisions of this helper wrote
     a fake one-liner carrying only the marker; that stopped being "ok" the
@@ -1841,3 +1841,10 @@ def test_a_declaration_in_another_yaml_form_is_never_read_as_absent(config):
     assert yaml.safe_load(config)["default_install_hook_types"] == ["commit-msg"]
     with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
         doctor_git_hooks.declared_hook_types(config)
+
+
+def test_the_refusal_says_how_to_write_the_list():
+    with pytest.raises(doctor_git_hooks.UnparseableHookTypesError) as caught:
+        doctor_git_hooks.declared_hook_types("default_install_hook_types: *types\n")
+    assert ".pre-commit-config.yaml" in str(caught.value)
+    assert "default_install_hook_types: [" in caught.value.remediation

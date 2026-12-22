@@ -61,12 +61,18 @@ class UnparseableHookTypesError(ValidationError):
     code = "unparseable_hook_types"
 
 
-_UNREADABLE = (
-    "default_install_hook_types is present but not in either plain shape "
-    "this reader follows: a flow list closed on one line "
-    "(`default_install_hook_types: [a, b]`), or a block list of `- a` "
-    "lines, each a bare or simply quoted hook type name."
-)
+def _unreadable() -> UnparseableHookTypesError:
+    return UnparseableHookTypesError(
+        "default_install_hook_types in .pre-commit-config.yaml is not written in a "
+        "shape this check reads, so the hooks it declares were not checked.",
+        remediation=(
+            "Write it once, at the start of a line, as "
+            "`default_install_hook_types: [pre-commit, commit-msg]` or as a block "
+            "list of `- pre-commit` lines, and name the key nowhere else outside a "
+            "comment."
+        ),
+    )
+
 
 _KEY: Final = "default_install_hook_types"
 
@@ -99,7 +105,7 @@ def _hook_type(item: str) -> str:
     if len(item) >= 2 and item[0] == item[-1] and item[0] in "'\"":
         item = item[1:-1]
     if not _HOOK_TYPE.match(item):
-        raise UnparseableHookTypesError(_UNREADABLE)
+        raise _unreadable()
     return item
 
 
@@ -116,7 +122,7 @@ def _find_hook_types_declaration(lines: list[str]) -> Optional[tuple[int, str]]:
         if _KEY in line:
             plain = line.startswith(f"{_KEY}:") and not _OPEN_SCALAR.match(previous)
             if found is not None or not plain:
-                raise UnparseableHookTypesError(_UNREADABLE)
+                raise _unreadable()
             found = (index, line[len(_KEY) + 1 :].strip())
         previous = line
     return found
@@ -136,6 +142,9 @@ def declared_hook_types(config_text: str) -> list[str]:
     empty list — raises :class:`UnparseableHookTypesError` rather than
     silently falling back: a declared hook type must never be read as
     undeclared.
+
+    One known limit: a key whose own name is written with escapes or split
+    over two lines does not contain the name as text, and reads as absent.
     """
     lines = config_text.lstrip("\ufeff").splitlines()
     found = _find_hook_types_declaration(lines)
@@ -145,13 +154,13 @@ def declared_hook_types(config_text: str) -> list[str]:
 
     if tail.startswith("["):
         if not tail.endswith("]"):
-            raise UnparseableHookTypesError(_UNREADABLE)
+            raise _unreadable()
         body = tail[1:-1].strip()
         if not body:
-            raise UnparseableHookTypesError(_UNREADABLE)
+            raise _unreadable()
         return [_hook_type(item) for item in body.split(",")]
     if tail:
-        raise UnparseableHookTypesError(_UNREADABLE)
+        raise _unreadable()
 
     types: list[str] = []
     for line in lines[declaration_index + 1 :]:
@@ -162,7 +171,7 @@ def declared_hook_types(config_text: str) -> list[str]:
             break
         types.append(_hook_type(item[1:]))
     if not types:
-        raise UnparseableHookTypesError(_UNREADABLE)
+        raise _unreadable()
     return types
 
 
