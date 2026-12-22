@@ -30,7 +30,16 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final, Literal, Optional, Sequence
 
-from . import ai_layer, content_scan, guild_files, install, orphans, paths, secrets
+from . import (
+    ai_layer,
+    content_scan,
+    guild_files,
+    hook_registration,
+    install,
+    orphans,
+    paths,
+    secrets,
+)
 from . import worktrees as ai_worktrees
 from .config_gen import (
     count_pins,
@@ -1335,13 +1344,13 @@ def _check_session_hook(report: Report, settings_path: Optional[Path] = None) ->
 
     DG-513 round 2: that execution is itself a surface. Before running
     anything, the recorded program must resolve to *this installation's
-    own* ``drunken-install`` (:func:`core.install.is_trusted_hook_command`)
+    own* ``drunken-install`` (:func:`core.hook_registration.is_trusted_hook_command`)
     — a same-named file anywhere else on disk is reported, never run.
     """
     path = (
         settings_path if settings_path is not None else install.default_settings_path()
     )
-    plan = install.plan_hook(path, remove=False)
+    plan = hook_registration.plan_hook(path, remove=False)
     if plan.action == "refused":
         report.add("routes.session_hook", "skip", f"{path}: {plan.reason}")
         return
@@ -1353,7 +1362,7 @@ def _check_session_hook(report: Report, settings_path: Optional[Path] = None) ->
             remediation="drunken-install hook --apply",
         )
         return
-    if not install.is_trusted_hook_command(plan.command):
+    if not hook_registration.is_trusted_hook_command(plan.command):
         report.add(
             "routes.session_hook",
             "warn",
@@ -1362,7 +1371,7 @@ def _check_session_hook(report: Report, settings_path: Optional[Path] = None) ->
             remediation="drunken-install hook --apply",
         )
         return
-    ok, reason = install.verify_hook_command(plan.command)
+    ok, reason = hook_registration.verify_hook_command(plan.command)
     if ok:
         report.add(
             "routes.session_hook",
@@ -1392,7 +1401,7 @@ def _check_prompt_hook(report: Report, settings_path: Optional[Path] = None) -> 
     path = (
         settings_path if settings_path is not None else install.default_settings_path()
     )
-    plan = install.plan_route_hook(path, remove=False)
+    plan = hook_registration.plan_route_hook(path, remove=False)
     if plan.action == "refused":
         report.add("routes.prompt_hook", "skip", f"{path}: {plan.reason}")
         return
@@ -1404,7 +1413,7 @@ def _check_prompt_hook(report: Report, settings_path: Optional[Path] = None) -> 
             remediation="drunken-install hook --apply",
         )
         return
-    if not install.is_trusted_route_hook_command(plan.command):
+    if not hook_registration.is_trusted_route_hook_command(plan.command):
         report.add(
             "routes.prompt_hook",
             "warn",
@@ -1413,7 +1422,7 @@ def _check_prompt_hook(report: Report, settings_path: Optional[Path] = None) -> 
             remediation="drunken-install hook --apply",
         )
         return
-    ok, reason = install.verify_route_hook_command(plan.command)
+    ok, reason = hook_registration.verify_route_hook_command(plan.command)
     if ok:
         report.add(
             "routes.prompt_hook",
@@ -1439,13 +1448,13 @@ def _check_floor_hook(report: Report, settings_path: Optional[Path] = None) -> N
 
     Same two layers as :func:`_check_prompt_hook` -- identify the shape, then trust only this
     installation's own ``drunken-hook`` before running anything -- and the run is a probe a
-    working floor must deny (:func:`core.install.verify_floor_hook_command`), so a recorded
+    working floor must deny (:func:`core.hook_registration.verify_floor_hook_command`), so a recorded
     floor too old to carry the secret floor reads as not OK rather than present.
     """
     path = (
         settings_path if settings_path is not None else install.default_settings_path()
     )
-    plan = install.plan_floor_hook(path, remove=False)
+    plan = hook_registration.plan_floor_hook(path, remove=False)
     if plan.action == "refused":
         report.add("safety.floor_hook", "skip", f"{path}: {plan.reason}")
         return
@@ -1457,7 +1466,7 @@ def _check_floor_hook(report: Report, settings_path: Optional[Path] = None) -> N
             remediation="drunken-install hook --apply",
         )
         return
-    if not install.is_trusted_floor_hook_command(plan.command):
+    if not hook_registration.is_trusted_floor_hook_command(plan.command):
         report.add(
             "safety.floor_hook",
             "fail",
@@ -1466,7 +1475,7 @@ def _check_floor_hook(report: Report, settings_path: Optional[Path] = None) -> N
             remediation="drunken-install hook --apply",
         )
         return
-    ok, reason = install.verify_floor_hook_command(plan.command)
+    ok, reason = hook_registration.verify_floor_hook_command(plan.command)
     if ok:
         report.add(
             "safety.floor_hook",

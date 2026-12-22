@@ -27,18 +27,15 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
-import subprocess  # nosec B404 - a fixed, self-generated argv, run with shell=False
 import sys
 import sysconfig
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from importlib import resources as importlib_resources
 from importlib import util as importlib_util
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Final, Iterator, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Final, Iterator, Optional, Sequence
 
 from .errors import DrunkenError, ValidationError
 
@@ -48,6 +45,11 @@ if TYPE_CHECKING:
     # import here would be circular) -- this branch never runs, it only
     # gives mypy the names used in the type hints below.
     from . import orphans as orphans_types
+
+    # hook_registration imports InstallRefusedError/_is_link/_assert_inside from this module at
+    # its own top level; importing it back here for real would cycle, so this name is for mypy
+    # only -- `from __future__ import annotations` keeps every annotation below unevaluated.
+    from .hook_registration import HookPlan
 
 #: Where a source checkout keeps the skills when ``drunken_skills`` is not importable.
 _SOURCE_TREE = Path(__file__).resolve().parent.parent.parent
@@ -1003,17 +1005,6 @@ ROUTING_RULE: Final = (
     "an example of what is asked, follow it."
 )
 
-#: The bare command, used only when nothing resolves to an absolute path
-#: (:func:`resolve_hook_command`) — a last resort, not the usual case.
-GUILD_HOOK_FALLBACK: Final = "drunken-install context"
-
-#: The two program basenames :func:`_is_guild_command` accepts, casefolded.
-#: Not a substring/regex match (round 2 of DG-513's review): an unanchored
-#: pattern accepted ``evil-drunken-install.exe context`` and
-#: ``"not-drunken-install.exe" context`` as our own entry, and the doctor
-#: check would then *execute* whatever that command actually was.
-_GUILD_PROGRAM_BASENAMES: Final = frozenset({"drunken-install", "drunken-install.exe"})
-
 #: Hard cap on the text handed to a host every single session (REQ/DG-513
 #: item 5): the first real measurement on a real machine came to 3,624
 #: characters (~900 tokens) with per-item descriptions, and a second plugin's
@@ -1231,10 +1222,6 @@ def context_json(skills_target: Path, agents_target: Path) -> str:
 #:
 #: Hard cap, matching ACCEPTANCE: a short nudge, not a second routing rule's worth of text.
 ROUTE_PROMPT_CHAR_LIMIT: Final = 600
-
-#: The bare command, used only when nothing resolves to an absolute path — see
-#: :func:`resolve_route_hook_command`, the ``route`` twin of :data:`GUILD_HOOK_FALLBACK`.
-GUILD_ROUTE_FALLBACK: Final = "drunken-install route"
 
 #: DG-521 SCOPE item 2: a role name (installed as both a skill and an agent) is called through
 #: the Agent tool with its subagent_type; everything else is called through the Skill tool --
@@ -1767,957 +1754,23 @@ def route_json(prompt: str, skills_target: Path, agents_target: Path) -> str:
         return ""
 
 
-@dataclass
-class HookPlan:
-    """What ``drunken-install hook`` found, and what it would do about it."""
-
-    settings_path: Path
-    action: str  # "add" | "already-present" | "remove" | "not-present" | "refused"
-    reason: str = ""
-    #: The command that would be written (for "add"), or the one already
-    #: there (for "already-present"/"remove"). Empty for "not-present"/"refused".
-    command: str = ""
-    #: False only for "add" when nothing resolved to an absolute path and
-    #: *command* is the bare :data:`GUILD_HOOK_FALLBACK` instead (DG-513 item
-    #: 1) — true otherwise, including when nothing is being added at all.
-    resolved: bool = True
-
-
 def default_settings_path() -> Path:
     """``~/.claude/settings.json`` — the same home resolution as :func:`default_target`."""
     return default_target().parent / "settings.json"
-
-
-def _quote_path_for_command(path: str) -> str:
-    """*path* as one token, always double-quoted.
-
-    Not "only when it has a space": a bare, unquoted Windows path fed back
-    through :func:`_split_hook_command`'s ``shlex.split(..., posix=True)``
-    has every backslash treated as an escape character and stripped —
-    found by the doctor check's own end-to-end test failing on exactly the
-    no-spaces-in-the-path case, the common one. Quoting unconditionally
-    means parsing it back is the one case already proven to round-trip.
-    """
-    if os.name == "nt":
-        return f'"{path}"'
-    return shlex.quote(path)
-
-
-#: The two basenames a ``drunken-install`` program may legitimately have,
-#: compared casefolded — see :func:`_running_drunken_install`.
-_DRUNKEN_INSTALL_NAMES: Final = ("drunken-install", "drunken-install.exe")
-
-
-def _running_drunken_install() -> Optional[str]:
-    """``sys.argv[0]``, if this process IS a ``drunken-install`` run (DG-514 blocker B).
-
-    Confirmed by reproduction, both through a plain ``uv tool install`` and through a fresh venv
-    built from a release-candidate wheel: a Windows console-script launcher's ``sys.argv[0]`` is
-    the path the launcher was actually invoked as — not ``sys.executable`` (that is always the
-    venv's own ``python.exe``, embedded in the launcher at install time) — but with the ``.exe``
-    suffix stripped relative to the file that is actually on disk. ``os.path.isfile(argv[0])`` is
-    therefore False for the bare name and True only once ``.exe`` is appended back; both forms are
-    tried here before giving up on this candidate. On a non-Windows launcher argv[0] already
-    matches the real file, so the plain form alone succeeds there.
-
-    Deliberately ``os.path``, never ``pathlib.Path``: a test exercising this module's Windows
-    formatting monkeypatches ``os.name`` to ``"nt"`` while actually running on POSIX (there is no
-    other way to exercise that branch on a POSIX CI runner) — ``pathlib.Path()`` reads ``os.name``
-    at *construction* time and raises ``NotImplementedError`` building a ``WindowsPath`` on a real
-    POSIX system, while ``os.path`` stays bound to the real platform's implementation, decided
-    once when ``os`` itself was imported.
-    """
-    if not sys.argv or not sys.argv[0]:
-        return None
-    raw = sys.argv[0]
-    candidates = [raw]
-    if os.name == "nt" and not raw.casefold().endswith(".exe"):
-        candidates.append(raw + ".exe")
-    for candidate in candidates:
-        basename = os.path.basename(candidate).casefold()
-        if basename in _DRUNKEN_INSTALL_NAMES and os.path.isfile(candidate):
-            # Absolute: the hook runs later from another cwd (DG-514 review).
-            return os.path.abspath(candidate)
-    return None
-
-
-def resolve_hook_command() -> tuple[str, bool]:
-    """The command the SessionStart hook should run, and whether it resolved.
-
-    DG-513 item 1: the bare command ``drunken-install context`` fails
-    *silently* when the directory running the hook does not have it on
-    PATH — exit 127, no context, no visible error, the exact failure mode
-    this feature exists to end. An absolute path removes PATH from the
-    question entirely.
-
-    Tried in order (DG-514 blocker B changed this order — see
-    :func:`_running_drunken_install`'s docstring for the reproduction that found it):
-
-    1. **The installation actually running this call** — confirmed by reproduction to be the one
-       that matters: running ``drunken-install hook --apply`` from a venv's own executable
-       recorded a DIFFERENT, older installation that merely happened to be first on PATH, because
-       ``shutil.which`` used to be tried first. Whoever is running the hook setup is who the hook
-       should run later.
-    2. **The console script that should sit next to the running interpreter** (covers a venv
-       whose ``Scripts``/``bin`` is not on PATH — exactly how a project's own ``.venv`` is
-       normally *not* on PATH, and argv[0] does not help there since it is often just the bare
-       command name typed on a shell already on PATH).
-    3. ``drunken-install`` on PATH (covers a ``uv tool install`` reached some other way — a shim,
-       a symlink, anything argv[0]/sys.executable did not already resolve).
-
-    The bare fallback is returned, with ``resolved=False``, only when none of the three exist;
-    the caller is responsible for surfacing that.
-    """
-    return _resolve_drunken_install_command("context", GUILD_HOOK_FALLBACK)
-
-
-def _resolve_drunken_install_command(
-    subcommand: str, fallback: str
-) -> tuple[str, bool]:
-    """The shared three-tier search behind :func:`resolve_hook_command` and
-    :func:`resolve_route_hook_command` (DG-515) — only the trailing subcommand and the bare
-    fallback differ between a ``SessionStart`` hook and a ``UserPromptSubmit`` one."""
-    found = _running_drunken_install()
-    if not found:
-        # os.path, not pathlib.Path -- see _running_drunken_install's docstring for why.
-        name = "drunken-install.exe" if os.name == "nt" else "drunken-install"
-        candidate = os.path.abspath(os.path.join(os.path.dirname(sys.executable), name))
-        if os.path.isfile(candidate):
-            found = candidate
-    if not found:
-        found = shutil.which("drunken-install")
-    if found:
-        return f"{_quote_path_for_command(found)} {subcommand}", True
-    return fallback, False
-
-
-def resolve_route_hook_command() -> tuple[str, bool]:
-    """The command the UserPromptSubmit (``route``) hook should run, and whether it resolved.
-
-    The ``route`` twin of :func:`resolve_hook_command` (DG-515) — same reasoning, same
-    three-tier search, through :func:`_resolve_drunken_install_command`.
-    """
-    return _resolve_drunken_install_command("route", GUILD_ROUTE_FALLBACK)
-
-
-#: DG-584: the bare fallback for the user-level ``PreToolUse`` deny floor, and the two
-#: basenames its program may legitimately have, compared casefolded.
-GUILD_FLOOR_FALLBACK: Final = "drunken-hook"
-_FLOOR_PROGRAM_BASENAMES: Final = frozenset({"drunken-hook", "drunken-hook.exe"})
-
-#: Seconds the harness gives the floor per call -- the same as the project-level entry this
-#: repository's own ``.claude/settings.json`` has always carried.
-_FLOOR_HOOK_TIMEOUT: Final = 30
-
-
-def resolve_floor_hook_command() -> tuple[str, bool]:
-    """The command the user-level ``PreToolUse`` deny floor should run, and whether it resolved.
-
-    DG-584: before this, nothing registered ``drunken-hook`` outside a project that tracked
-    ``.claude/settings.json`` -- which REQ-019 forbids -- so the floor protected no guild
-    project. Same rule as :func:`resolve_hook_command`: whoever runs the setup is who the hook
-    runs later, so the ``drunken-hook`` beside the running ``drunken-install`` comes first,
-    then the one beside this interpreter, then ``drunken-hook`` on PATH. One token, quoted:
-    the floor takes its event on stdin and no subcommand.
-    """
-    # os.path, not pathlib.Path -- see _running_drunken_install's docstring for why.
-    name = "drunken-hook.exe" if os.name == "nt" else "drunken-hook"
-    directories = []
-    running = _running_drunken_install()
-    if running:
-        directories.append(os.path.dirname(running))
-    directories.append(os.path.dirname(sys.executable))
-    for directory in directories:
-        candidate = os.path.abspath(os.path.join(directory, name))
-        if os.path.isfile(candidate):
-            return _quote_path_for_command(candidate), True
-    found = shutil.which("drunken-hook")
-    if found:
-        return _quote_path_for_command(found), True
-    return GUILD_FLOOR_FALLBACK, False
-
-
-def _load_settings(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
-        raise InstallRefusedError(
-            f"{path} is not valid JSON: {exc}",
-            remediation="Fix the file by hand; nothing here was changed.",
-        ) from exc
-    if not isinstance(data, dict):
-        raise InstallRefusedError(
-            f"{path} must contain a JSON object at the top level.",
-            remediation="Nothing here was changed.",
-        )
-    hooks = data.get("hooks")
-    if hooks is not None and not isinstance(hooks, dict):
-        raise InstallRefusedError(
-            f"{path}: 'hooks' is not an object.",
-            remediation="Fix 'hooks' by hand; nothing here was changed.",
-        )
-    return data
-
-
-def _is_guild_command(command: Any) -> bool:
-    """Is *command* exactly ``<drunken-install> context`` — nothing else?
-
-    Exactly two tokens after splitting (:func:`_split_hook_command`, the
-    same splitter :func:`verify_hook_command` runs it through): a program
-    whose basename, casefolded, is ``drunken-install`` or
-    ``drunken-install.exe``, and a second token that is exactly
-    ``"context"``. Anything with extra arguments, a shell operator as a
-    literal token, or a program name that merely *contains* ``drunken-
-    install`` is not ours — identification, not execution-time trust; see
-    :func:`is_trusted_hook_command` for the second layer.
-    """
-    if not isinstance(command, str):
-        return False
-    try:
-        argv = _split_hook_command(command)
-    except ValueError:
-        return False
-    if len(argv) != 2 or argv[1] != "context":
-        return False
-    return Path(argv[0]).name.casefold() in _GUILD_PROGRAM_BASENAMES
-
-
-def _is_guild_entry(hook_entry: Any) -> bool:
-    if not isinstance(hook_entry, dict):
-        return False
-    return any(
-        isinstance(h, dict) and _is_guild_command(h.get("command"))
-        for h in hook_entry.get("hooks") or []
-    )
-
-
-def _guild_command_in(settings: dict[str, Any]) -> Optional[str]:
-    """The command of the guild's own SessionStart entry, if one is there."""
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return None
-    session_start = hooks.get("SessionStart")
-    if not isinstance(session_start, list):
-        return None
-    for entry in session_start:
-        if not isinstance(entry, dict):
-            continue
-        for h in entry.get("hooks") or []:
-            if isinstance(h, dict) and _is_guild_command(h.get("command")):
-                return str(h.get("command"))
-    return None
-
-
-def _is_guild_route_command(command: Any) -> bool:
-    """The ``UserPromptSubmit`` twin of :func:`_is_guild_command`: exactly
-    ``<drunken-install> route`` — nothing else. Same reasoning, same two-token shape, swapping
-    only the trailing subcommand."""
-    if not isinstance(command, str):
-        return False
-    try:
-        argv = _split_hook_command(command)
-    except ValueError:
-        return False
-    if len(argv) != 2 or argv[1] != "route":
-        return False
-    return Path(argv[0]).name.casefold() in _GUILD_PROGRAM_BASENAMES
-
-
-def _is_guild_route_entry(hook_entry: Any) -> bool:
-    if not isinstance(hook_entry, dict):
-        return False
-    return any(
-        isinstance(h, dict) and _is_guild_route_command(h.get("command"))
-        for h in hook_entry.get("hooks") or []
-    )
-
-
-def _guild_route_command_in(settings: dict[str, Any]) -> Optional[str]:
-    """The command of the guild's own UserPromptSubmit entry, if one is there."""
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return None
-    prompt_submit = hooks.get("UserPromptSubmit")
-    if not isinstance(prompt_submit, list):
-        return None
-    for entry in prompt_submit:
-        if not isinstance(entry, dict):
-            continue
-        for h in entry.get("hooks") or []:
-            if isinstance(h, dict) and _is_guild_route_command(h.get("command")):
-                return str(h.get("command"))
-    return None
-
-
-def _is_guild_floor_command(command: Any) -> bool:
-    """Is *command* exactly one token naming ``drunken-hook`` -- nothing else? (DG-584)
-
-    A project's own ``uv run ... drunken-hook`` entry is deliberately *not* ours: it lives in
-    that project's settings, and ``--remove`` must never take it. Identification only; see
-    :func:`is_trusted_floor_hook_command` for execution-time trust.
-    """
-    if not isinstance(command, str):
-        return False
-    try:
-        argv = _split_hook_command(command)
-    except ValueError:
-        return False
-    if len(argv) != 1:
-        return False
-    return Path(argv[0]).name.casefold() in _FLOOR_PROGRAM_BASENAMES
-
-
-def _is_guild_floor_entry(hook_entry: Any) -> bool:
-    if not isinstance(hook_entry, dict):
-        return False
-    return any(
-        isinstance(h, dict) and _is_guild_floor_command(h.get("command"))
-        for h in hook_entry.get("hooks") or []
-    )
-
-
-def _guild_floor_command_in(settings: dict[str, Any]) -> Optional[str]:
-    """The command of the guild's own PreToolUse floor entry, if one is there."""
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return None
-    pre_tool_use = hooks.get("PreToolUse")
-    if not isinstance(pre_tool_use, list):
-        return None
-    for entry in pre_tool_use:
-        if not isinstance(entry, dict):
-            continue
-        for h in entry.get("hooks") or []:
-            if isinstance(h, dict) and _is_guild_floor_command(h.get("command")):
-                return str(h.get("command"))
-    return None
-
-
-def _unresolved_warning() -> str:
-    return (
-        "could not resolve an absolute path to drunken-install; using the bare "
-        "command, which fails silently (no context, no visible error) if it is "
-        "not on PATH when the hook runs"
-    )
-
-
-#: ``()`` -> ``(command, resolved)`` — the shape of :func:`resolve_hook_command` and
-#: :func:`resolve_route_hook_command`.
-_Resolver = Callable[[], tuple[str, bool]]
-#: ``settings`` -> the guild's own command in some event array, if present — the shape of
-#: :func:`_guild_command_in` and :func:`_guild_route_command_in`.
-_FindCommand = Callable[[dict[str, Any]], Optional[str]]
-
-
-def _plan_add(
-    settings_path: Path,
-    *,
-    file_will_be_created: bool,
-    resolver: _Resolver = resolve_hook_command,
-) -> HookPlan:
-    command, resolved = resolver()
-    notes = []
-    if file_will_be_created:
-        notes.append("the settings file does not exist yet; it would be created")
-    if not resolved:
-        notes.append(_unresolved_warning())
-    return HookPlan(
-        settings_path, "add", reason=" ".join(notes), command=command, resolved=resolved
-    )
-
-
-def _plan_hook_generic(
-    settings_path: Path,
-    *,
-    remove: bool,
-    find_command: _FindCommand,
-    resolver: _Resolver,
-) -> HookPlan:
-    """Shared shape behind :func:`plan_hook` (SessionStart) and :func:`plan_route_hook`
-    (UserPromptSubmit) — DG-515: the second event needs exactly the same plan-first, read-only
-    reasoning the first one already has, so this is the one place it is written."""
-    settings_path = Path(settings_path)
-    if not settings_path.is_file():
-        if remove:
-            return HookPlan(settings_path, "not-present")
-        return _plan_add(settings_path, file_will_be_created=True, resolver=resolver)
-    try:
-        settings = _load_settings(settings_path)
-    except InstallRefusedError as exc:
-        return HookPlan(settings_path, "refused", str(exc))
-    existing = find_command(settings)
-    if remove:
-        return HookPlan(
-            settings_path,
-            "remove" if existing else "not-present",
-            command=existing or "",
-        )
-    if existing:
-        return HookPlan(settings_path, "already-present", command=existing)
-    return _plan_add(settings_path, file_will_be_created=False, resolver=resolver)
-
-
-def plan_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
-    """What applying (or removing) the guild's SessionStart hook would do. Read-only."""
-    return _plan_hook_generic(
-        settings_path,
-        remove=remove,
-        find_command=_guild_command_in,
-        resolver=resolve_hook_command,
-    )
-
-
-def plan_route_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
-    """What applying (or removing) the guild's UserPromptSubmit (``route``) hook would do.
-    Read-only — the ``route`` twin of :func:`plan_hook` (DG-515)."""
-    return _plan_hook_generic(
-        settings_path,
-        remove=remove,
-        find_command=_guild_route_command_in,
-        resolver=resolve_route_hook_command,
-    )
-
-
-def plan_floor_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
-    """What applying (or removing) the guild's PreToolUse deny floor would do. Read-only
-    (DG-584)."""
-    return _plan_hook_generic(
-        settings_path,
-        remove=remove,
-        find_command=_guild_floor_command_in,
-        resolver=resolve_floor_hook_command,
-    )
-
-
-def _merge_add_floor(settings: dict[str, Any], command: str) -> dict[str, Any]:
-    """Append the floor entry to ``PreToolUse``, after every entry already there (DG-584).
-    Matcher ``*``: a floor that sees only some tools is not a floor."""
-    new_settings = dict(settings)
-    hooks = dict(settings.get("hooks") or {})
-    pre_tool_use = list(hooks.get("PreToolUse") or [])
-    pre_tool_use.append(
-        {
-            "matcher": "*",
-            "hooks": [
-                {"type": "command", "command": command, "timeout": _FLOOR_HOOK_TIMEOUT}
-            ],
-        }
-    )
-    hooks["PreToolUse"] = pre_tool_use
-    new_settings["hooks"] = hooks
-    return new_settings
-
-
-def _merge_remove_floor(settings: dict[str, Any]) -> dict[str, Any]:
-    """The floor twin of :func:`_merge_remove`: every other PreToolUse entry stays."""
-    new_settings = dict(settings)
-    hooks = dict(settings.get("hooks") or {})
-    pre_tool_use = [
-        e for e in (hooks.get("PreToolUse") or []) if not _is_guild_floor_entry(e)
-    ]
-    if pre_tool_use:
-        hooks["PreToolUse"] = pre_tool_use
-    else:
-        hooks.pop("PreToolUse", None)
-    if hooks:
-        new_settings["hooks"] = hooks
-    else:
-        new_settings.pop("hooks", None)
-    return new_settings
-
-
-def _merge_add(settings: dict[str, Any], command: str) -> dict[str, Any]:
-    new_settings = dict(settings)
-    hooks = dict(settings.get("hooks") or {})
-    session_start = list(hooks.get("SessionStart") or [])
-    session_start.append(
-        {
-            "matcher": "",
-            "hooks": [{"type": "command", "command": command}],
-        }
-    )
-    hooks["SessionStart"] = session_start
-    new_settings["hooks"] = hooks
-    return new_settings
-
-
-def _merge_remove(settings: dict[str, Any]) -> dict[str, Any]:
-    new_settings = dict(settings)
-    hooks = dict(settings.get("hooks") or {})
-    session_start = [
-        e for e in (hooks.get("SessionStart") or []) if not _is_guild_entry(e)
-    ]
-    if session_start:
-        hooks["SessionStart"] = session_start
-    else:
-        hooks.pop("SessionStart", None)
-    if hooks:
-        new_settings["hooks"] = hooks
-    else:
-        new_settings.pop("hooks", None)
-    return new_settings
-
-
-def _merge_add_route(settings: dict[str, Any], command: str) -> dict[str, Any]:
-    """The ``route`` twin of :func:`_merge_add` — same shape, the ``UserPromptSubmit`` array
-    (DG-515)."""
-    new_settings = dict(settings)
-    hooks = dict(settings.get("hooks") or {})
-    prompt_submit = list(hooks.get("UserPromptSubmit") or [])
-    prompt_submit.append(
-        {
-            "matcher": "",
-            "hooks": [{"type": "command", "command": command}],
-        }
-    )
-    hooks["UserPromptSubmit"] = prompt_submit
-    new_settings["hooks"] = hooks
-    return new_settings
-
-
-def _merge_remove_route(settings: dict[str, Any]) -> dict[str, Any]:
-    """The ``route`` twin of :func:`_merge_remove`."""
-    new_settings = dict(settings)
-    hooks = dict(settings.get("hooks") or {})
-    prompt_submit = [
-        e for e in (hooks.get("UserPromptSubmit") or []) if not _is_guild_route_entry(e)
-    ]
-    if prompt_submit:
-        hooks["UserPromptSubmit"] = prompt_submit
-    else:
-        hooks.pop("UserPromptSubmit", None)
-    if hooks:
-        new_settings["hooks"] = hooks
-    else:
-        new_settings.pop("hooks", None)
-    return new_settings
-
-
-def _backup(path: Path) -> Path:
-    """Copy *path* to a sibling ``<name>.bak-<UTC stamp>``, created exclusively."""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    suffix = 0
-    while True:
-        name = f"{path.name}.bak-{stamp}" + (f"-{suffix}" if suffix else "")
-        candidate = path.with_name(name)
-        try:
-            fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            suffix += 1
-            continue
-        break
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(path.read_bytes())
-    return candidate
-
-
-def _write_json_atomic(path: Path, data: dict[str, Any], root: Path) -> None:
-    _assert_inside(root, path)
-    if _is_link(path):
-        raise InstallRefusedError(
-            f"{path} is a link.", remediation="Nothing was written."
-        )
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".drunken-install-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, indent=2)
-            handle.write("\n")
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
-
-
-#: ``(settings_path, remove=...)`` -> plan — the shape of :func:`plan_hook` and
-#: :func:`plan_route_hook`.
-_PlanFn = Callable[..., HookPlan]
-#: ``(settings, command)`` -> new settings — the shape of :func:`_merge_add` and
-#: :func:`_merge_add_route`.
-_MergeAdd = Callable[[dict[str, Any], str], dict[str, Any]]
-#: ``(settings)`` -> new settings — the shape of :func:`_merge_remove` and
-#: :func:`_merge_remove_route`.
-_MergeRemove = Callable[[dict[str, Any]], dict[str, Any]]
-
-
-def _apply_hook_generic(
-    settings_path: Path,
-    *,
-    apply: bool,
-    remove: bool,
-    plan_fn: _PlanFn,
-    merge_add: _MergeAdd,
-    merge_remove: _MergeRemove,
-) -> HookPlan:
-    """Shared shape behind :func:`apply_hook` (SessionStart) and :func:`apply_route_hook`
-    (UserPromptSubmit) — DG-515, same safety as the SessionStart merge (plan first, backup,
-    idempotent, abort on a concurrent edit) for the second event too, written once."""
-    settings_path = Path(settings_path)
-    plan = plan_fn(settings_path, remove=remove)
-    if plan.action == "refused":
-        if apply:
-            raise InstallRefusedError(plan.reason, remediation="Nothing was changed.")
-        return plan
-    if not apply or plan.action in ("already-present", "not-present"):
-        return plan
-
-    root = settings_path.parent
-    if _is_link(settings_path) or _is_link(root):
-        raise InstallRefusedError(
-            f"{settings_path} sits behind a link.",
-            remediation="Nothing was changed.",
-        )
-    existed = settings_path.is_file()
-    original_bytes = settings_path.read_bytes() if existed else None
-    settings = _load_settings(settings_path) if existed else {}
-    root.mkdir(parents=True, exist_ok=True)
-    if existed:
-        _backup(settings_path)
-    new_settings = (
-        merge_remove(settings) if remove else merge_add(settings, plan.command)
-    )
-    if existed:
-        # DG-513 item 6: re-read immediately before writing, not only once at
-        # the top — a second writer between the first read and now must
-        # abort rather than have its edit silently overwritten. NTFS ACL
-        # entries set directly on this file are not preserved across the
-        # atomic replace below; see GETTING_STARTED.md.
-        current_bytes = settings_path.read_bytes() if settings_path.is_file() else None
-        if current_bytes != original_bytes:
-            raise InstallRefusedError(
-                f"{settings_path} changed on disk since it was read; "
-                "refusing to overwrite a concurrent edit.",
-                remediation="Nothing was written. Run this again.",
-            )
-    _write_json_atomic(settings_path, new_settings, root)
-    return plan
-
-
-def apply_hook(
-    settings_path: Path, *, apply: bool = False, remove: bool = False
-) -> HookPlan:
-    """Plan (``apply=False``) or perform adding/removing the guild's SessionStart hook."""
-    return _apply_hook_generic(
-        settings_path,
-        apply=apply,
-        remove=remove,
-        plan_fn=plan_hook,
-        merge_add=_merge_add,
-        merge_remove=_merge_remove,
-    )
-
-
-def apply_route_hook(
-    settings_path: Path, *, apply: bool = False, remove: bool = False
-) -> HookPlan:
-    """Plan (``apply=False``) or perform adding/removing the guild's UserPromptSubmit
-    (``route``) hook. The ``route`` twin of :func:`apply_hook` (DG-515)."""
-    return _apply_hook_generic(
-        settings_path,
-        apply=apply,
-        remove=remove,
-        plan_fn=plan_route_hook,
-        merge_add=_merge_add_route,
-        merge_remove=_merge_remove_route,
-    )
-
-
-def apply_floor_hook(
-    settings_path: Path, *, apply: bool = False, remove: bool = False
-) -> HookPlan:
-    """Plan (``apply=False``) or perform adding/removing the guild's PreToolUse deny floor
-    (DG-584) -- same plan-first, backup, idempotent, concurrent-edit-aborting merge."""
-    return _apply_hook_generic(
-        settings_path,
-        apply=apply,
-        remove=remove,
-        plan_fn=plan_floor_hook,
-        merge_add=_merge_add_floor,
-        merge_remove=_merge_remove_floor,
-    )
-
-
-def _split_hook_command(command: str) -> list[str]:
-    """``[program, *args]`` for a command this tool itself generated.
-
-    ``shlex.split(..., posix=True)`` is used deliberately *always*, even on
-    Windows: it strips the double quotes :func:`resolve_hook_command` wraps
-    an absolute path in, and a bare backslash in a Windows path (``C:\\Users
-    \\...``) is not a POSIX escape character unless it precedes a quote or
-    another backslash, so a plain path survives unchanged. ``posix=False``
-    was tried first and rejected — it leaves the quote characters inside the
-    token, which breaks the quoted-path case this exists for.
-    """
-    try:
-        return shlex.split(command.strip(), posix=True)
-    except ValueError:
-        # An unterminated quote, say — fall back to the crudest possible
-        # split rather than raise out of a doctor check.
-        return command.split()
-
-
-def _real_path(raw: str) -> str:
-    """A path's canonical form for comparing two commands' programs.
-
-    ``os.path.normcase`` lower-cases on Windows (filesystem paths there are
-    case-insensitive) and is a no-op on POSIX; ``os.path.realpath`` resolves
-    ``..``/symlinks. Comparing this, not the raw strings, is what makes two
-    different-looking paths to the same file compare equal — and two
-    same-named files in different directories compare *unequal*, which is
-    the whole point.
-    """
-    return os.path.normcase(os.path.realpath(raw))
-
-
-def is_trusted_hook_command(command: str) -> bool:
-    """Does *command*'s program resolve to **this installation's own**
-    ``drunken-install`` — not merely a file of the right name?
-
-    DG-513 round 2, layer (b): identification (:func:`_is_guild_command`)
-    only checks the *shape* of the command — a program named exactly
-    ``drunken-install.exe`` sitting in an attacker-controlled directory
-    passes it. This is the check the doctor runs before actually executing
-    anything: the program must resolve to the same file as what
-    :func:`resolve_hook_command` would produce right now, or to
-    ``shutil.which("drunken-install")`` — both describe *this machine's*
-    real installation, never the command recorded in a settings file.
-    """
-    argv = _split_hook_command(command)
-    if not argv:
-        return False
-    candidate = _real_path(argv[0])
-
-    current_command, resolved = resolve_hook_command()
-    if resolved:
-        current_argv = _split_hook_command(current_command)
-        if current_argv and _real_path(current_argv[0]) == candidate:
-            return True
-
-    found = shutil.which("drunken-install")
-    if found and _real_path(found) == candidate:
-        return True
-    return False
-
-
-def is_trusted_route_hook_command(command: str) -> bool:
-    """The ``route`` twin of :func:`is_trusted_hook_command` (DG-515) — same reasoning, checked
-    against :func:`resolve_route_hook_command` instead."""
-    argv = _split_hook_command(command)
-    if not argv:
-        return False
-    candidate = _real_path(argv[0])
-
-    current_command, resolved = resolve_route_hook_command()
-    if resolved:
-        current_argv = _split_hook_command(current_command)
-        if current_argv and _real_path(current_argv[0]) == candidate:
-            return True
-
-    found = shutil.which("drunken-install")
-    if found and _real_path(found) == candidate:
-        return True
-    return False
-
-
-def is_trusted_floor_hook_command(command: str) -> bool:
-    """The floor twin of :func:`is_trusted_hook_command` (DG-584): the recorded program must
-    resolve to this installation's own ``drunken-hook`` before the doctor runs it."""
-    argv = _split_hook_command(command)
-    if not argv:
-        return False
-    candidate = _real_path(argv[0])
-
-    current_command, resolved = resolve_floor_hook_command()
-    if resolved:
-        current_argv = _split_hook_command(current_command)
-        if current_argv and _real_path(current_argv[0]) == candidate:
-            return True
-
-    found = shutil.which("drunken-hook")
-    if found and _real_path(found) == candidate:
-        return True
-    return False
-
-
-def verify_floor_hook_command(
-    command: str, *, timeout: float = 10.0
-) -> tuple[bool, str]:
-    """Run *command* with a probe a working floor must refuse, and check that it does (DG-584).
-
-    The probe is a ``Read`` of ``.env`` in the temp directory -- denied by the secret floor
-    built into ``drunken-hook`` since DG-577, in every project, with no settings file. Present
-    is not the same as protecting: an installed floor older than that answers silence, and
-    this is the check that tells the two apart. Nothing is read; the hook only judges the call.
-    """
-    if not command:
-        return False, "no command is configured"
-    argv = _split_hook_command(command)
-    if not argv or not argv[0]:
-        return False, "the configured command has no program to run"
-    probe_dir = tempfile.gettempdir()
-    probe = json.dumps(
-        {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Read",
-            "tool_input": {"file_path": os.path.join(probe_dir, ".env")},
-            "cwd": probe_dir,
-        }
-    )
-    try:
-        proc = subprocess.run(  # nosec B603 - no shell, argv built above, fixed probe
-            argv,
-            input=probe,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            shell=False,
-            check=False,
-        )
-    except FileNotFoundError:
-        return (
-            False,
-            f"{argv[0]!r} was not found (not on PATH, or moved since it was recorded)",
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"did not finish within {timeout}s"
-    except OSError as exc:
-        return False, f"could not be run: {exc}"
-    if proc.returncode != 0:
-        return False, f"exited with code {proc.returncode}"
-    try:
-        decision = json.loads(proc.stdout)["hookSpecificOutput"].get(
-            "permissionDecision"
-        )
-    except (ValueError, KeyError, TypeError, AttributeError):
-        decision = None
-    if decision != "deny":
-        return False, (
-            "ran, but did not deny a Read of .env (an installed floor older than the "
-            "built-in secret floor, perhaps)"
-        )
-    return True, ""
-
-
-def verify_hook_command(command: str, *, timeout: float = 5.0) -> tuple[bool, str]:
-    """Actually run *command* and check it behaves like our own hook (DG-513 item 1).
-
-    Presence of an entry in ``settings.json`` is not the same as it working:
-    the recorded program can be missing (uninstalled, moved, a stale venv),
-    or too old to have the ``context`` subcommand at all. Both fail with no
-    visible error at session start, which is exactly the silent failure this
-    whole feature exists to end — so the doctor runs the real command,
-    briefly, rather than trust the file.
-    """
-    if not command:
-        return False, "no command is configured"
-    argv = _split_hook_command(command)
-    if not argv or not argv[0]:
-        return False, "the configured command has no program to run"
-    try:
-        proc = subprocess.run(  # nosec B603 - no shell, argv built above, fixed tail
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            shell=False,
-            check=False,
-        )
-    except FileNotFoundError:
-        return (
-            False,
-            f"{argv[0]!r} was not found (not on PATH, or moved since it was recorded)",
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"did not finish within {timeout}s"
-    except OSError as exc:
-        return False, f"could not be run: {exc}"
-    if proc.returncode != 0:
-        return False, (
-            f"exited with code {proc.returncode} (an older drunken-install without "
-            "'context', perhaps)"
-        )
-    try:
-        payload = json.loads(proc.stdout)
-        event = payload["hookSpecificOutput"]["hookEventName"]
-    except (ValueError, KeyError, TypeError):
-        return False, "ran, but did not print the expected SessionStart JSON"
-    if event != "SessionStart":
-        return False, "ran, but hookEventName was not 'SessionStart'"
-    return True, ""
-
-
-#: A prompt guaranteed to match the ``git`` row of the shipped keyword table (DG-515): any
-#: core install always ships the `git-workflow` skill, so a working ``route`` command must
-#: print the UserPromptSubmit JSON naming it for this prompt — "no match" would mean broken,
-#: not quiet, for this specific probe.
-_ROUTE_PROBE_PROMPT: Final = "please help with this git commit and open a pull request"
-
-
-def verify_route_hook_command(
-    command: str, *, timeout: float = 5.0
-) -> tuple[bool, str]:
-    """Actually run *command* with a known-to-match prompt on stdin and check it behaves like
-    our own ``route`` hook (the ``route`` twin of :func:`verify_hook_command`, DG-515).
-
-    Presence in ``settings.json`` is not the same as it working, same reasoning as the
-    SessionStart check: the recorded program can be missing, moved, or too old to have the
-    ``route`` subcommand at all — and an empty stdout is ambiguous between "no match" (by
-    design) and "broken", so this sends a prompt the shipped table always matches
-    (``git-workflow`` is a core skill, never optional) and insists on real output.
-    """
-    if not command:
-        return False, "no command is configured"
-    argv = _split_hook_command(command)
-    if not argv or not argv[0]:
-        return False, "the configured command has no program to run"
-    probe = json.dumps({"prompt": _ROUTE_PROBE_PROMPT})
-    try:
-        proc = subprocess.run(  # nosec B603 - no shell, argv built above, fixed tail
-            argv,
-            input=probe,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            shell=False,
-            check=False,
-        )
-    except FileNotFoundError:
-        return (
-            False,
-            f"{argv[0]!r} was not found (not on PATH, or moved since it was recorded)",
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"did not finish within {timeout}s"
-    except OSError as exc:
-        return False, f"could not be run: {exc}"
-    if proc.returncode != 0:
-        return False, (
-            f"exited with code {proc.returncode} (an older drunken-install without "
-            "'route', perhaps)"
-        )
-    out = proc.stdout.strip()
-    if not out:
-        return (
-            False,
-            "ran, but printed nothing for a prompt the shipped table always matches",
-        )
-    try:
-        payload = json.loads(out)
-        event = payload["hookSpecificOutput"]["hookEventName"]
-    except (ValueError, KeyError, TypeError):
-        return False, "ran, but did not print the expected UserPromptSubmit JSON"
-    if event != "UserPromptSubmit":
-        return False, "ran, but hookEventName was not 'UserPromptSubmit'"
-    return True, ""
 
 
 def _print_hook_plan(
     plan: HookPlan,
     *,
     apply: bool,
-    event: str = "SessionStart",
-    fallback: str = GUILD_HOOK_FALLBACK,
+    event: str,
+    fallback: str,
     print_settings_line: bool = True,
 ) -> None:
+    # Lazy, not module-level: `hook_registration` imports from this module at its own top
+    # level, so importing it back at install.py's top level would cycle.
+    from . import hook_registration
+
     if print_settings_line:
         print(f"settings : {plan.settings_path}")
     labels = {
@@ -2730,7 +1783,7 @@ def _print_hook_plan(
     command = plan.command or fallback
     print(f"{event} hook ({command}): {labels[plan.action]}")
     if plan.action == "add" and not plan.resolved:
-        print(f"  WARNING: {_unresolved_warning()}")
+        print(f"  WARNING: {hook_registration._unresolved_warning()}")
     elif plan.action == "add" and plan.reason and not apply:
         print(f"  {plan.reason}")
     if not apply and plan.action in ("add", "remove"):
@@ -2757,35 +1810,44 @@ def _run_context(args: argparse.Namespace) -> int:
 
 
 def _run_hook(args: argparse.Namespace) -> int:
-    """``drunken-install hook``: the SessionStart hook (``context``) and the UserPromptSubmit
-    hook (``route``) are merged together by one ``--apply``/``--remove`` — one settings file,
-    one command, same plan-first/backup/idempotent safety for both (DG-515 SCOPE: "hook --apply
-    also merges the UserPromptSubmit entry")."""
+    """``drunken-install hook``: the SessionStart hook (``context``), the UserPromptSubmit
+    hook (``route``) and the PreToolUse deny floor (``drunken-hook``) are merged together by one
+    ``--apply``/``--remove`` — one settings file, the same plan-first/backup/idempotent safety
+    for all three (DG-515 SCOPE: "hook --apply also merges the UserPromptSubmit entry";
+    DG-584 added the floor)."""
+    from . import hook_registration
+
     settings_path = (
         Path(args.settings).expanduser() if args.settings else default_settings_path()
     )
-    session_plan = apply_hook(settings_path, apply=args.apply, remove=args.remove)
+    session_plan = hook_registration.apply_hook(
+        settings_path, apply=args.apply, remove=args.remove
+    )
     _print_hook_plan(
         session_plan,
         apply=args.apply,
         event="SessionStart",
-        fallback=GUILD_HOOK_FALLBACK,
+        fallback=hook_registration.GUILD_HOOK_FALLBACK,
     )
-    route_plan = apply_route_hook(settings_path, apply=args.apply, remove=args.remove)
+    route_plan = hook_registration.apply_route_hook(
+        settings_path, apply=args.apply, remove=args.remove
+    )
     _print_hook_plan(
         route_plan,
         apply=args.apply,
         event="UserPromptSubmit",
-        fallback=GUILD_ROUTE_FALLBACK,
+        fallback=hook_registration.GUILD_ROUTE_FALLBACK,
         print_settings_line=False,
     )
     # DG-584: the deny floor, user-level, so it holds in every project.
-    floor_plan = apply_floor_hook(settings_path, apply=args.apply, remove=args.remove)
+    floor_plan = hook_registration.apply_floor_hook(
+        settings_path, apply=args.apply, remove=args.remove
+    )
     _print_hook_plan(
         floor_plan,
         apply=args.apply,
         event="PreToolUse",
-        fallback=GUILD_FLOOR_FALLBACK,
+        fallback=hook_registration.GUILD_FLOOR_FALLBACK,
         print_settings_line=False,
     )
     actions = (session_plan.action, route_plan.action, floor_plan.action)
