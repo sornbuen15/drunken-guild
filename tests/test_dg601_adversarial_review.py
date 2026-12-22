@@ -41,7 +41,7 @@ from pathlib import Path
 
 import pytest
 
-from core import hook, hook_fences
+from core import hook, hook_bypass, hook_fences
 from core import hook_floor_original_checks as hfo
 from core import permission_rules as pr
 
@@ -285,9 +285,9 @@ def test_mutation_m3_printf_is_read_as_a_pipe_producer() -> None:
 # Mutation "B3 basename": dropping the basename/`.exe` normalisation (back
 # to a literal `tok.lower() == "git"` check) must turn this red.
 def test_mutation_b3_basename_recognises_git_exe() -> None:
-    assert hook._is_git_token("git.exe") is True
-    assert hook._is_git_token("/usr/bin/git") is True
-    assert hook._is_git_token("notgit") is False
+    assert hook_bypass._is_git_token("git.exe") is True
+    assert hook_bypass._is_git_token("/usr/bin/git") is True
+    assert hook_bypass._is_git_token("notgit") is False
 
 
 # Mutation "B7 inner lines": dropping the full-bash-check-per-inner-line
@@ -1313,7 +1313,7 @@ PERMISSION_RULES_PREFIX_PROGRAMS = [
 
 @pytest.mark.parametrize("word", HOOK_TRANSPARENT_PREFIX_WORDS)
 def test_hook_transparent_prefix_word_is_pinned(word: str) -> None:
-    assert word in hook._TRANSPARENT_PREFIX_WORDS  # noqa: SLF001
+    assert word in hook_bypass._TRANSPARENT_PREFIX_WORDS  # noqa: SLF001
 
 
 @pytest.mark.parametrize("word", HOOK_FENCES_PREFIX_PROGRAMS)
@@ -1328,7 +1328,7 @@ def test_permission_rules_prefix_program_is_pinned(word: str) -> None:
 
 def test_grouping_keywords_are_pinned() -> None:
     for keyword in ("{", "(", "then", "do", "!", "else", "elif", "coproc"):
-        assert keyword in hook._GROUPING_KEYWORDS  # noqa: SLF001
+        assert keyword in hook_bypass._GROUPING_KEYWORDS  # noqa: SLF001
         assert keyword in hook_fences._GROUPING_KEYWORDS  # noqa: SLF001
 
 
@@ -1342,17 +1342,17 @@ def test_advance_past_one_prefix_layer_steps_past_a_grouping_keyword(
     independent of any case in this file where a fallback elsewhere could
     rescue the same input even with the branch gone."""
     tokens = [keyword, "git", "status"]
-    assert hook._advance_past_one_prefix_layer(tokens, 0) == 1  # noqa: SLF001
+    assert hook_bypass._advance_past_one_prefix_layer(tokens, 0) == 1  # noqa: SLF001
 
 
 def test_bare_git_word_excludes_a_path_argument() -> None:
     """The fail-closed fallback's own safety property, pinned directly:
     the bare word matches, a path argument whose last component merely
     happens to be spelled the same way never does."""
-    assert hook._bare_git_word("git")  # noqa: SLF001
-    assert hook._bare_git_word("GIT.EXE")  # noqa: SLF001
-    assert not hook._bare_git_word("vendor/git")  # noqa: SLF001
-    assert not hook._bare_git_word("~/src/git")  # noqa: SLF001
+    assert hook_bypass._bare_git_word("git")  # noqa: SLF001
+    assert hook_bypass._bare_git_word("GIT.EXE")  # noqa: SLF001
+    assert not hook_bypass._bare_git_word("vendor/git")  # noqa: SLF001
+    assert not hook_bypass._bare_git_word("~/src/git")  # noqa: SLF001
 
 
 # --- Four mutations, each removing one piece the fail-closed fix above
@@ -1537,16 +1537,16 @@ def test_denies_precommit_uninstall_escalates_even_behind_a_known_reader() -> No
     'pre-commit uninstall'` through in an earlier round."""
     for program in ("echo", "git", "less", "cat"):
         command = f"{program} 'pre-commit uninstall'"
-        assert hook._denies_precommit_uninstall(command) is True, command  # noqa: SLF001
+        assert hook_bypass._denies_precommit_uninstall(command) is True, command  # noqa: SLF001
 
 
 def test_rewrapped_whitespace_tokens_reaches_two_real_levels() -> None:
     """The re-tokenize pass must reach a payload nested two runners deep
     (`sudo su -c 'sh -c "pre-commit uninstall"'`), not only one."""
-    tokens = hook._tokenize_shell_words(  # noqa: SLF001
+    tokens = hook_bypass._tokenize_shell_words(  # noqa: SLF001
         "sudo su -c 'sh -c \"pre-commit uninstall\"'", powershell=False
     )
-    extra = hook._rewrapped_whitespace_tokens(tokens, powershell=False)  # noqa: SLF001
+    extra = hook_bypass._rewrapped_whitespace_tokens(tokens, powershell=False)  # noqa: SLF001
     assert "pre-commit" in extra
     assert "uninstall" in extra
 

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from core import hook
+from core import hook, hooks_dir
 from core import permission_rules as pr
 
 DENY_RULES = [pr.Rule.parse("Bash(rm -r:*)"), pr.Rule.parse("Read(**/.env)")]
@@ -1523,7 +1523,7 @@ class TestDG482ResolveDynamicHooksDirsUnionsBothReads:
     def test_both_reads_are_unioned_into_the_result(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         seen_args: list[tuple[str, ...]] = []
 
         # Absolute on *whatever platform runs this test* -- a hardcoded
@@ -1548,11 +1548,11 @@ class TestDG482ResolveDynamicHooksDirsUnionsBothReads:
                 )
             return subprocess.CompletedProcess(args, 1, stdout="", stderr="")
 
-        monkeypatch.setattr(hook, "run_git", fake_run_git)
-        dirs = hook._resolve_dynamic_hooks_dirs(str(tmp_path))
+        monkeypatch.setattr(hooks_dir, "run_git", fake_run_git)
+        dirs = hooks_dir._resolve_dynamic_hooks_dirs(str(tmp_path))
 
-        assert hook._normalise_path_for_match(rev_parse_hooks) in dirs
-        assert hook._normalise_path_for_match(config_hooks) in dirs
+        assert hooks_dir._normalise_path_for_match(rev_parse_hooks) in dirs
+        assert hooks_dir._normalise_path_for_match(config_hooks) in dirs
         assert ("config", "--get", "core.hooksPath") in seen_args, (
             "the core.hooksPath config read must actually run, not only "
             "git rev-parse --git-path hooks"
@@ -1572,7 +1572,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
         custom_hooks = tmp_path / "unrelated-name"
         custom_hooks.mkdir()
         _run_git("config", "core.hooksPath", str(custom_hooks), cwd=main_repo)
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         return main_repo, custom_hooks
 
     @pytest.mark.parametrize(
@@ -1646,7 +1646,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
     ) -> None:
         plain_dir = tmp_path / "not-a-repo"
         plain_dir.mkdir()
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         decision = hook.decide(
             payload(command="rm -r /some/unrelated/path", cwd=str(plain_dir)),
             NO_RULES,
@@ -1654,7 +1654,7 @@ class TestDG482ResolvedHooksDirAndCoreHooksPath:
         assert decision.permission is None
 
     def test_a_missing_cwd_path_fails_safe_rather_than_crashing(self) -> None:
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         decision = hook.decide(
             payload(
                 command="rm -r /some/unrelated/path",
@@ -1689,7 +1689,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         _run_git("config", "core.hooksPath", hooks_path, cwd=repo)
         real_dir = Path(os.path.normpath(str(repo / hooks_path)))
         real_dir.mkdir(parents=True, exist_ok=True)
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         return repo, real_dir
 
     def test_relative_inside_the_repo_is_denied_by_the_same_spelling(
@@ -1705,7 +1705,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         self, tmp_path: Path
     ) -> None:
         repo, real_dir = self._repo_with_relative_hooks_path(tmp_path, "hooks-dir")
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         command = f"echo x > {real_dir}\\pre-push"
         decision = hook.decide(payload(command=command, cwd=str(repo)), NO_RULES)
         assert decision.permission == "deny", command
@@ -1726,7 +1726,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         self, tmp_path: Path
     ) -> None:
         repo, real_dir = self._repo_with_relative_hooks_path(tmp_path, "../customhooks")
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         command = f"rm -r {real_dir}"
         decision = hook.decide(payload(command=command, cwd=str(repo)), NO_RULES)
         assert decision.permission == "deny", command
@@ -1758,7 +1758,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         (subdir / "r.txt").write_text("x\n", encoding="utf-8")
         _run_git("add", "sub/r.txt", cwd=repo)
         _run_git("commit", "-q", "-m", "add sub", cwd=repo)
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
 
         relative_command = "echo x > ../../customhooks/pre-push"
         decision = hook.decide(
@@ -1766,7 +1766,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         )
         assert decision.permission == "deny", relative_command
 
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         absolute_command = f"rm -r {real_dir}"
         decision2 = hook.decide(
             payload(command=absolute_command, cwd=str(subdir)), NO_RULES
@@ -1785,7 +1785,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         custom_hooks = tmp_path / "customhooks"
         custom_hooks.mkdir()
         worktree = _add_worktree(main_repo, tmp_path / "wt", "wt-relhooks")
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
 
         relative_command = "echo x > ../customhooks/pre-push"
         decision = hook.decide(
@@ -1793,7 +1793,7 @@ class TestDG482RelativeCoreHooksPathIsCanonicalised:
         )
         assert decision.permission == "deny", relative_command
 
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         absolute_command = f"rm -r {custom_hooks}"
         decision2 = hook.decide(
             payload(command=absolute_command, cwd=str(worktree)), NO_RULES
@@ -1831,24 +1831,24 @@ class TestDG482FailSafeWhenGitItselfErrors:
     def test_resolve_dynamic_hooks_dirs_returns_empty_when_run_git_raises(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
 
         def raising_run_git(args, repo_root, *, timeout=None, text=True):
-            raise hook.GitCommandError("simulated git failure")
+            raise hooks_dir.GitCommandError("simulated git failure")
 
-        monkeypatch.setattr(hook, "run_git", raising_run_git)
-        dirs = hook._resolve_dynamic_hooks_dirs(str(tmp_path))
+        monkeypatch.setattr(hooks_dir, "run_git", raising_run_git)
+        dirs = hooks_dir._resolve_dynamic_hooks_dirs(str(tmp_path))
         assert dirs == frozenset()
 
     def test_decide_does_not_crash_when_git_resolution_raises(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
 
         def raising_run_git(args, repo_root, *, timeout=None, text=True):
-            raise hook.GitCommandError("simulated git failure")
+            raise hooks_dir.GitCommandError("simulated git failure")
 
-        monkeypatch.setattr(hook, "run_git", raising_run_git)
+        monkeypatch.setattr(hooks_dir, "run_git", raising_run_git)
         decision = hook.decide(
             payload(command="rm -r /tmp/x", cwd=str(tmp_path)), NO_RULES
         )
@@ -1949,8 +1949,8 @@ class TestDG482OneSharedPattern:
     must be defined once and read by every caller, not re-spelled."""
 
     def test_token_pattern_and_search_pattern_share_the_worktrees_core(self) -> None:
-        assert hook._HOOKS_DIR_CORE in hook._HOOKS_DIR_PATTERN.pattern
-        assert hook._HOOKS_DIR_CORE in hook._HOOKS_DIR_TOKEN_PATTERN.pattern
+        assert hooks_dir._HOOKS_DIR_CORE in hooks_dir._HOOKS_DIR_PATTERN.pattern
+        assert hooks_dir._HOOKS_DIR_CORE in hooks_dir._HOOKS_DIR_TOKEN_PATTERN.pattern
 
 
 class TestDG482FalsePositivesStayAllowed:
@@ -2035,24 +2035,24 @@ class TestDG482PerformanceAndCaching:
     carry no path-like token."""
 
     def test_the_git_resolution_gate_skips_commands_with_no_path_token(self) -> None:
-        assert hook._might_reference_protected_dir("git status") is False
-        assert hook._might_reference_protected_dir("echo hello world") is False
-        assert hook._might_reference_protected_dir("rm -r /tmp/x") is True
+        assert hooks_dir._might_reference_protected_dir("git status") is False
+        assert hooks_dir._might_reference_protected_dir("echo hello world") is False
+        assert hooks_dir._might_reference_protected_dir("rm -r /tmp/x") is True
 
     def test_resolution_is_cached_across_repeated_calls(self, tmp_path: Path) -> None:
         main_repo = _init_repo(tmp_path / "main")
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
-        info_before = hook._resolve_dynamic_hooks_dirs.cache_info()
-        hook._resolve_dynamic_hooks_dirs(str(main_repo))
-        hook._resolve_dynamic_hooks_dirs(str(main_repo))
-        hook._resolve_dynamic_hooks_dirs(str(main_repo))
-        info_after = hook._resolve_dynamic_hooks_dirs.cache_info()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
+        info_before = hooks_dir._resolve_dynamic_hooks_dirs.cache_info()
+        hooks_dir._resolve_dynamic_hooks_dirs(str(main_repo))
+        hooks_dir._resolve_dynamic_hooks_dirs(str(main_repo))
+        hooks_dir._resolve_dynamic_hooks_dirs(str(main_repo))
+        info_after = hooks_dir._resolve_dynamic_hooks_dirs.cache_info()
         assert info_after.misses - info_before.misses == 1
         assert info_after.hits - info_before.hits == 2
 
     def test_a_thousand_ordinary_calls_stay_fast(self, tmp_path: Path) -> None:
         main_repo = _init_repo(tmp_path / "main")
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         commands = [
             "git status",
             "ls -la",
@@ -2082,7 +2082,7 @@ class TestDG482NoStateLeaksBetweenCalls:
 
         repo_b = _init_repo(tmp_path / "b")
 
-        hook._resolve_dynamic_hooks_dirs.cache_clear()
+        hooks_dir._resolve_dynamic_hooks_dirs.cache_clear()
         decision_a = hook.decide(
             payload(command=f"rm -r {custom_a}", cwd=str(repo_a)), NO_RULES
         )
