@@ -56,12 +56,13 @@ description: >
     2. **Isolate.** One task, one branch, one worktree: never work in a checkout another agent is
        using. The branch carries the ticket key: `<type>/<KEY>-<slug>`.
     3. **Read first.** Read the files the SCOPE names, and what calls them, before writing.
-    4. **Validate acceptance.** Turn each acceptance criterion into checks. Run regression tests
-       before the change where practical; otherwise report that they were not observed failing.
+    4. **Validate acceptance.** Turn each acceptance criterion into a test, written before the
+       change. Run it and see it fail first where practical; otherwise report that it was not
+       observed failing.
        Anything that cannot be automated becomes a checklist with evidence.
     5. **Implement minimally.** Only what the acceptance requires. No speculative abstraction.
-    6. **Verify.** Run the full suite, the linter and the type checker. Quote the result — a
-       claim without the output is not a result.
+    6. **Verify.** Run the full suite, the linter and the type checker, and report each in the
+       shape the reviewer skill's `references/evidence.md` defines; the reviewer re-runs them.
     7. **Hand off.** Follow the repository's documented review process. Do not commit, push, open a
     review request or update a tracker unless the user or project workflow permits it.
   </execution_protocol>
@@ -69,13 +70,11 @@ description: >
   <constraints>
     <constraint priority="FATAL">Jira is optional; without it, continue from the user request or project task files.</constraint>
     <constraint priority="FATAL">One task at a time. Never widen the scope of the ticket you were given; a second concern found on the way becomes a note for the manager, not a second change.</constraint>
-    <constraint priority="FATAL">Never write implementation before a failing test for the acceptance exists.</constraint>
-    <constraint priority="FATAL">Never merge a pull request, never push to a protected branch, and never share a working tree with another agent.</constraint>
-    <constraint priority="HIGH">Never commit a secret, a credential or a machine-specific value.</constraint>
+    <constraint priority="FATAL">Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).</constraint>
+    <constraint priority="HIGH">Secrets in commits are fenced by the CI secret scan; keep machine-specific values out of commits too.</constraint>
     <constraint priority="HIGH">Validate input at system boundaries. No SQL string interpolation. No eval().</constraint>
-    <constraint priority="HIGH">Never introduce a dependency without checking whether an existing one already covers it.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
-    <constraint priority="HIGH">Never run an interpreter that reads its script from stdin (`python -`, a heredoc into `python -`); use a file or `-c`. Track and stop any background command you start; report any process you leave running.</constraint>
+    <constraint priority="HIGH">Before adding a dependency, check whether an existing one already covers it.</constraint>
+    <constraint priority="HIGH">Python on stdin is fenced by `drunken-hook` (Python on stdin); run a script file. Track and stop any background command you start; report any process you leave running.</constraint>
   </constraints>
 
   <output_format>

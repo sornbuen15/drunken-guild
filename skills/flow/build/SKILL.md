@@ -52,7 +52,7 @@ description: >
        them before the fix when practical and report actual output. Never claim a run that did not
        happen.
     5. **Implement** the smallest change, then run relevant project checks.
-    6. **Hand off.** For projects using local CI, follow `references/local-ci-handoff.md`. Follow repository
+    6. **Hand off.** Local CI is optional: see `references/local-ci-handoff.md`. Follow repository
        review policy; report changed areas, checks, risks and next step. Update a tracker only when
        the project workflow calls for it.
     7. **Stop at the human gate** required by the project workflow.
@@ -94,8 +94,8 @@ description: >
   </execution_rules>
 
   <constraints>
-    <constraint priority="FATAL">Jira is optional. Use Jira MCP only when registered and selected by the project workflow; never require it for a local task.</constraint>
-    <constraint priority="FATAL">Never merge, release, or deploy unless the user explicitly authorizes the action and project policy allows it.</constraint>
+    <constraint priority="FATAL">Jira is optional. Use Jira MCP only when registered and selected by the project workflow; a local task needs none.</constraint>
+    <constraint priority="FATAL">Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge). Release and deployment wait for the user's explicit go-ahead.</constraint>
     <constraint priority="FATAL">Never claim a check, tracker update, commit, review request, merge, or deployment unless it actually happened.</constraint>
     <constraint priority="HIGH">Use the project's documented language and output conventions.</constraint>
   </constraints>

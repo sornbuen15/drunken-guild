@@ -54,7 +54,7 @@ description: >
 
     <rule priority="HIGH" name="A Diagram Only When A Flow Exists">
       Add a Mermaid diagram when the document describes an actual sequence or a branch a reader
-      benefits from seeing drawn — never as decoration. A list of unordered facts gets no diagram.
+      benefits from seeing drawn, not as decoration. A list of unordered facts gets no diagram.
     </rule>
 
     <rule priority="HIGH" name="Say The Length, Keep To It">

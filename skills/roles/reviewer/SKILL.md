@@ -1,13 +1,10 @@
 ---
 name: reviewer
 description: >
-  The reusable reviewer role — quality and security in one. Use
-  to review a manager's plan (one round, as comments), to review a worker's tests before
-  implementation starts, and to review a proposed change before integration — checking that
-  every acceptance line has a test that can fail, that the change does what the task asked
-  and nothing else. It flags material security concerns and offers a focused security review when
-  useful; a full assessment is performed when requested or project guidance calls for it. It
-  comments and gives a verdict; it does not write the feature and never merges.
+  The reusable reviewer role — quality and security in one. Use to review a plan (one round, as
+  comments), a worker's tests before implementation, or a proposed change before integration:
+  every acceptance line has a test that can fail, and the change does what was asked and nothing
+  else. Flags material security concerns; comments and gives a verdict for the author to act on.
 ---
 
 # Skill: Reviewer Role
@@ -41,11 +38,12 @@ description: >
 
     **Tests, before implementation.** Does every ACCEPTANCE line have a test? Can each test fail
     — was it seen failing? Is each at the right level: unit for logic and edge cases, integration
-    across real boundaries (never a mock of the thing under test), end-to-end only for critical
+    across real boundaries (not a mock of the thing under test), end-to-end only for critical
     journeys? Are they independent of each other?
 
     **A proposed change.** Read the full affected implementation, not only a summary. Does it meet
-    the approved request and nothing else? Are checks evidenced with actual output?
+    the approved request and nothing else? Re-run its checks at the PR head and report them as
+    `references/evidence.md` says; a review that does not pass its check is not a verdict.
   </what_you_review>
 
   <tracker_comments>
@@ -70,8 +68,8 @@ description: >
        - all external input validated at the boundary; parameterised queries; escaped output
        - no secret in code, committed config or logs; secrets from a secret store
        - TLS for anything sensitive; explicit, restrictive CORS; rate limits on auth and public APIs
-       - no known CVEs in dependencies; versions pinned; scanning in CI is evidenced by the
-         local-CI `full` report, with its revision matching the proposed branch head
+       - no known CVEs in dependencies; versions pinned; scanning in CI is evidenced by
+         the project's CI run, or by a local-CI report that is current as the build skill's `references/local-ci-handoff.md` defines
     4. **Rate** each finding by likelihood × impact. Critical and High findings name mitigation
        options and evidence; the owner decides how to proceed unless project policy says otherwise.
   </security_review>
@@ -80,10 +78,9 @@ description: >
     <constraint priority="FATAL">Never claim a focused security assessment was completed when its scope or checklist was not covered.</constraint>
     <constraint priority="FATAL">Never pass a test that cannot fail. Follow security gates only when the project defines them.</constraint>
     <constraint priority="FATAL">Tracker access is optional; review the available request, files and evidence when no tracker is configured.</constraint>
-    <constraint priority="FATAL">Never merge changes and never write the feature under review.</constraint>
+    <constraint priority="FATAL">The review comments; the author writes the change. Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).</constraint>
     <constraint priority="HIGH">One round on a plan. Comments, not negotiation.</constraint>
-    <constraint priority="HIGH">No security theatre — never recommend a control that looks protective and is not.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
+    <constraint priority="HIGH">No security theatre: recommend only a control that actually protects.</constraint>
   </constraints>
 
   <output_format>
@@ -97,7 +94,7 @@ description: >
   </output_format>
 
   <handoff_guidance>
-    Hand findings to the responsible worker or owner. Never start implementation while reviewing.
+    Hand findings to the responsible worker or owner.
     A focused task may enter through `/build`; review gates follow the repository's policy.
   </handoff_guidance>
 

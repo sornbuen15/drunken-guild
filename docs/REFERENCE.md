@@ -33,11 +33,11 @@ from user-facing pages instead of repeating them.
 
 - [Claude Code CLI](https://claude.ai/code), installed and authenticated
 - Git
-- macOS / Linux: Bash 3.2+ and `rsync` · Windows: PowerShell 5.1+ or [PowerShell 7+](https://github.com/PowerShell/PowerShell/releases)
+- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). `pyenv install 3.12`
+  is one way to get it
 
 **For the runtime**, additionally:
 
-- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/)
 - A Jira account, and a Discord bot if you want approvals
 
 ---
@@ -66,7 +66,7 @@ Needs [`uv`](https://docs.astral.sh/uv/) and Git. One install gives you the comm
 and agents, which travel inside the package:
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.1.3   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.0   # pick the tag you want
 drunken-install all                                                       # → ~/.claude/skills and ~/.claude/agents
 ```
 
@@ -76,7 +76,7 @@ rewrites only files whose bytes differ, and never writes through a link. Add `--
 To update, install the newer tag and say what changed *before* applying it:
 
 ```bash
-uv tool install --force git+https://github.com/sornbuen15/drunken-guild@v2.1.3
+uv tool install --force git+https://github.com/sornbuen15/drunken-guild@v2.2.0
 drunken-install status      # what an update would change + the changelog entry; writes nothing
 drunken-install all         # apply it
 ```
@@ -91,28 +91,16 @@ The clone-and-run path below stays for contributors.
 
 ### Quick start — the AI layer, from a clone
 
-No Python, no credentials, no server. Clone and install:
+No credentials, no server. Clone and install the working tree, the same on Windows PowerShell:
 
 ```bash
 git clone https://github.com/sornbuen15/drunken-guild.git
 cd drunken-guild
-./scripts/install/install_skills.sh    # → ~/.claude/skills/
-./scripts/install/install_agents.sh    # → ~/.claude/agents/
+uv run drunken-install all    # → ~/.claude/skills and ~/.claude/agents
 ```
 
-Add `--index-only` to rebuild `INDEX.md` without installing anything.
-
-> The PowerShell pair has no `--index-only`. The
-> gap is stated in each script's header: there is no Windows machine here to test against, and an
-> untested installer writing into a shared config directory is worse than one that does less.
-
-Windows (PowerShell):
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one-time, if blocked
-.\scripts\install\install_skills.ps1
-.\scripts\install\install_agents.ps1
-```
+After changing a skill's or an agent's name or description, rebuild the committed indexes with
+`python scripts/install/build_indexes.py`. It installs nothing.
 
 Then invoke a skill by its trigger — `/prd`, `/breakdown`, `/build`, `/isolate` — or hand work
 to an agent. `skills/INDEX.md` and `agents/INDEX.md` list every one with its path and trigger.
@@ -238,7 +226,7 @@ The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING
 The usual way — from a release tag, no clone (needs `uv` and Git):
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.1.3   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.0   # pick the tag you want
 drunken-install all                                                       # → ~/.claude/skills and ~/.claude/agents
 drunken-install status                                                    # later: what an update would change
 ```
@@ -251,16 +239,7 @@ path, from a clone:
 ```bash
 git clone https://github.com/sornbuen15/drunken-guild.git
 cd drunken-guild
-./scripts/install/install_skills.sh    # → ~/.claude/skills/
-./scripts/install/install_agents.sh    # → ~/.claude/agents/
-```
-
-Windows:
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one-time, only if blocked
-.\scripts\install\install_skills.ps1
-.\scripts\install\install_agents.ps1
+uv run drunken-install all    # → ~/.claude/skills and ~/.claude/agents; the same on Windows
 ```
 
 Verify — you should see the skill directories and an index:
@@ -648,8 +627,8 @@ cp templates/.cursorrules                          ~/Projects/my-project/   # Cu
 cp templates/CONVENTIONS.md templates/.aider.conf.yml ~/Projects/my-project/   # Aider
 ```
 
-`AGENTS.md` is the one that carries the **rules**: which Jira project this is, that Jira is the only
-coordination surface, the `TODO → IN PROGRESS → IN REVIEW → DONE` ladder that must never skip
+`AGENTS.md` is the one that carries the **rules**: which Jira project this is (when the project
+tracks work in Jira, Jira is its one coordination surface), the `TODO → IN PROGRESS → IN REVIEW → DONE` ladder that must never skip
 review, the MCP tools available, and your build and test commands.
 
 Fill in its `## Commands` section and anything else it leaves open for this project. Skills and
@@ -939,7 +918,7 @@ closed is a number that rises steadily while the thing you asked for is still mi
    manager, worker and reviewer for a CSS tweak is overkill.
 5. **Retry loops.** Autonomous agents can enter retry cycles. `/isolate` carries an anti-loop
    mandate — stop after two identical failures — but monitor long runs and intervene.
-6. **Not on PyPI.** Nothing has been released yet. Install from a checkout.
+6. **Not on PyPI.** Install from a release tag.
 
 ---
 

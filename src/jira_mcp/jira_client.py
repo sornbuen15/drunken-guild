@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Final, List, Optional
 
 from core.context import ProjectContext
-from core.errors import DrunkenError
+from core.errors import DrunkenError, ValidationError
 from core.http import open_url
 
 from . import assign, backlog
@@ -48,6 +48,9 @@ class BoardProfile:
       business-type Jira project (ALPHA, BETA) cannot have one.
     * ``backlog=None`` — there is a board, but the backlog probe could not
       answer. Not the same as ``False``; see :meth:`JiraClient._probe_backlog`.
+
+    ``sprints`` follows the same three-way rule (DG-576): ``None`` means the
+    probe could not answer, never "no sprints".
     """
 
     id: Optional[int] = None
@@ -66,6 +69,7 @@ class BoardProfile:
     display_name: Optional[str] = None
     type: Optional[str] = None
     backlog: Optional[bool] = None
+    sprints: Optional[bool] = None
     known: bool = True
 
 
@@ -526,11 +530,56 @@ class JiraClient:
             return None
         return True
 
+    async def _probe_sprints(self, board_id: int) -> Optional[bool]:
+        """Whether *board_id* has sprints switched on, asked rather than inferred.
+
+        ``GET /board/{id}/sprint`` answers 400 *"The board does not support
+        sprints"* when it does not. A team-managed project can switch sprints
+        on without its board type changing, so the type cannot answer this.
+
+        ``None`` when the probe itself failed, for the reason given in
+        :meth:`_probe_backlog`: "could not ask" is not "no".
+        """
+        url = f"{self.base_url}/rest/agile/1.0/board/{board_id}/sprint?maxResults=1"
+        try:
+            await make_request(url, email=self.email, token=self.token)
+        except JiraHTTPError as exc:
+            if exc.status == 400 and backlog.is_no_sprints_response(str(exc)):
+                return False
+            return None
+        except Exception:
+            # A timeout or an unreadable body says nothing about the board.
+            # None, not False -- see _probe_backlog for why the two must stay
+            # apart: callers act on False and stop on None.
+            return None
+        return True
+
+    async def active_sprints(self, board_id: int) -> List[Dict[str, Any]]:
+        """The board's active sprints, as Jira lists them. Usually one; a
+        board with parallel sprints can have several, and callers must not
+        pick one for the human."""
+        url = (
+            f"{self.base_url}/rest/agile/1.0/board/{board_id}/sprint"
+            "?state=active&maxResults=50"
+        )
+        res = await make_request(url, email=self.email, token=self.token)
+        values: List[Dict[str, Any]] = res.get("values", [])
+        return values
+
+    async def add_to_sprint(
+        self, sprint_id: int, issue_keys: List[str]
+    ) -> Dict[str, Any]:
+        """Put issues into a sprint. Same 204/207 reading as the board moves."""
+        return await self._move_issues(
+            f"{self.base_url}/rest/agile/1.0/sprint/{sprint_id}/issue", issue_keys
+        )
+
     async def board_profile(self) -> BoardProfile:
         """This project's board and what it can do. One lookup per process.
 
-        Cached including the healthy answer, so the common case costs two calls
-        for the life of the server and nothing thereafter.
+        Cached including the healthy answer, so the common case costs three
+        calls (boards, backlog probe, sprint probe; DG-576) for the life of the
+        server and nothing thereafter.
         """
         if self._profile is None:
             self._profile = await self._build_profile()
@@ -562,6 +611,16 @@ class JiraClient:
                 # disease again.
                 has_backlog = None
 
+        has_sprints: Optional[bool] = None
+        if board_id:
+            try:
+                has_sprints = await self._probe_sprints(board_id)
+            except Exception:
+                # Same reasoning as the backlog probe above: the board is
+                # known even when this optional question could not be asked,
+                # and None makes every caller stop rather than guess.
+                has_sprints = None
+
         # Only `location` is read. See BoardProfile for why `board["name"]` is
         # not carried at all.
         location = board.get("location") or {}
@@ -573,6 +632,7 @@ class JiraClient:
             display_name=location.get("displayName"),
             type=board.get("type"),
             backlog=has_backlog,
+            sprints=has_sprints,
             known=True,
         )
 
@@ -709,9 +769,25 @@ class JiraClient:
         )
         return res
 
+    async def _refuse_done_outside_review(self, issue_key: str) -> None:
+        """DG-588: Done is reached only from In Review, so every change is
+        reviewed before it counts as finished. A person can still move the
+        issue in Jira itself; that is the exit, not this tool."""
+        issue = await self.get_issue(issue_key)
+        status = ((issue.get("fields") or {}).get("status") or {}).get("name") or ""
+        if status.strip().lower() != "in review":
+            raise ValidationError(
+                f"{issue_key} is '{status or 'unknown'}', not 'In Review': an issue "
+                "reaches Done only after review.",
+                remediation="Submit it for review first, or ask the Boss to close it in Jira.",
+            )
+
     async def transition_issue(
         self, issue_key: str, target_status: str
     ) -> Dict[str, Any]:
+        target_status = target_status.strip()
+        if target_status.lower() == "done":
+            await self._refuse_done_outside_review(issue_key)
         transitions_res = await self.get_transitions(issue_key)
         transitions = transitions_res.get("transitions", [])
 

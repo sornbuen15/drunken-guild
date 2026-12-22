@@ -23,7 +23,7 @@ The fix has two layers, deliberately:
    fails this build if any packaged drunken-extras name (skill or agent) ever reappears there.
 2. ``core.install`` also excludes every packaged drunken-extras name at the point ``_find_orphans``
    / ``status`` / ``install_agents`` classify what is installed, the same "currently shipped wins
-   over retired" rule ``install_skills.sh``/``.ps1`` and ``doctor.py`` already applied — belt and
+   over retired" rule ``doctor.py`` already applied — belt and
    suspenders, so a transient re-addition to the list (caught by the guard test before merge, but
    not yet reverted) still cannot delete anything at runtime.
 """

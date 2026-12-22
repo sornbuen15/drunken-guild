@@ -51,11 +51,21 @@ _SEPARATORS: Final = re.compile(r"[,\s]+")
 #: already been identified by its status code — never to detect an error.
 _NO_BACKLOG: Final = ("without backlog", "backlogs are not supported")
 
+#: What Jira says when a board has no sprints (DG-576), from
+#: ``GET /board/{id}/sprint``. The same rule: it only classifies a 400.
+_NO_SPRINTS: Final = ("does not support sprints",)
+
 
 def is_no_backlog_response(message: str) -> bool:
     """Whether an upstream 400 means "this board has no backlog"."""
     lowered = message.lower()
     return any(phrase in lowered for phrase in _NO_BACKLOG)
+
+
+def is_no_sprints_response(message: str) -> bool:
+    """Whether an upstream 400 means "this board has no sprints"."""
+    lowered = message.lower()
+    return any(phrase in lowered for phrase in _NO_SPRINTS)
 
 
 def scope_keys(raw: str, project_key: str) -> list[str]:

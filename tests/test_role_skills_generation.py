@@ -8,10 +8,9 @@ adapters from the skills gives the committed bytes.
 
 No PyYAML here either, by design: the generator (and this test module) reads
 `agents/_sources.json` with the standard library's `json`, and a skill's
-`description:` with the same small hand-written frontmatter scan
-`_truncate.py`'s sibling scripts use -- not a YAML parser, since the
-generator has to run under the bare system `python3` an operator's machine
-has, not this project's own `uv` environment.
+`description:` with a small hand-written frontmatter scan -- not a YAML
+parser, since the generator has to run under any Python 3.12+, without this
+project's own `uv` environment.
 """
 
 from __future__ import annotations
@@ -308,8 +307,7 @@ class TestNoDependencySentinelWasRemoved:
     and the installer treated that as "nothing to check" rather than "this
     is broken". Every role adapter this repository ships needs its own
     skill, so a missing/empty/non-string `skill` must now refuse, in the
-    generator and in `_role_skill.py` alike -- there is no "no dependency"
-    answer left at all.
+    generator -- there is no "no dependency" answer left at all.
     """
 
     def _manifest_missing_skill_for(self, tmp_path: Path, role: str) -> Path:
@@ -326,111 +324,16 @@ class TestNoDependencySentinelWasRemoved:
         with pytest.raises(ValueError, match="worker"):
             gen.generate(tmp_path / "out", SKILLS_ROOT, manifest)
 
-    def test_role_skill_script_exits_non_zero_for_a_role_missing_its_skill_key(
-        self, tmp_path: Path
-    ) -> None:
-        manifest = self._manifest_missing_skill_for(tmp_path, "worker")
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / "scripts" / "install" / "_role_skill.py"),
-                str(manifest),
-                "worker",
-            ],
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode != 0, (
-            "a role missing its 'skill' key must be refused, not printed "
-            f"as the sentinel '-' or any other silent answer\n{result.stdout!r}"
-        )
-        assert result.stdout.strip() != "-", (
-            "the old sentinel must never be printed again"
-        )
-
     @pytest.mark.parametrize("bad_value", [None, "", "   ", 123, [], {}], ids=repr)
-    def test_role_skill_script_exits_non_zero_for_every_invalid_skill_value(
+    def test_generator_refuses_every_invalid_skill_value(
         self, tmp_path: Path, bad_value: object
     ) -> None:
         data = json.loads(SOURCES_JSON.read_text(encoding="utf-8"))
         data["worker"]["skill"] = bad_value
         manifest = tmp_path / "_sources.json"
         manifest.write_text(json.dumps(data), encoding="utf-8")
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / "scripts" / "install" / "_role_skill.py"),
-                str(manifest),
-                "worker",
-            ],
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode != 0, (
-            f"an invalid 'skill' value ({bad_value!r}) must be refused\n"
-            f"{result.stdout!r}"
-        )
-        assert result.stdout.strip() != "-", (
-            "the old sentinel must never be printed again"
-        )
-
-    def test_mutation_restoring_the_sentinel_branch_is_caught(
-        self, tmp_path: Path
-    ) -> None:
-        """Paste-able proof: restore the exact old sentinel logic over a
-        copy of the real `_role_skill.py` and show it now answers `-`,
-        exit 0, for the same missing-skill-key manifest the tests above
-        refuse -- the precise regression this class exists to catch."""
-        real_script = REPO_ROOT / "scripts" / "install" / "_role_skill.py"
-        text = real_script.read_text(encoding="utf-8")
-        assert "NO_DEPENDENCY" not in text, (
-            "the sentinel constant is already back -- nothing to mutate"
-        )
-
-        mutated = text.replace(
-            "    entry = data.get(role_name)\n"
-            "    if not isinstance(entry, dict):\n"
-            "        print(\n"
-            '            f"{argv[0]}: {role_name!r} has no entry in {sources_json}",\n'
-            "            file=sys.stderr,\n"
-            "        )\n"
-            "        return 1\n"
-            "\n"
-            '    skill = entry.get("skill")\n'
-            "    if not isinstance(skill, str) or not skill.strip():\n"
-            "        print(\n"
-            "            f\"{argv[0]}: {role_name!r}'s 'skill' in {sources_json} is \"\n"
-            '            "missing, empty or not a string",\n'
-            "            file=sys.stderr,\n"
-            "        )\n"
-            "        return 1\n"
-            "\n"
-            "    print(skill)\n"
-            "    return 0",
-            "    entry = data.get(role_name)\n"
-            '    skill = entry.get("skill") if isinstance(entry, dict) else None\n'
-            '    print(skill if skill else "-")\n'
-            "    return 0",
-        )
-        assert mutated != text, "the mutation did not change anything -- fix it"
-
-        mutated_script = tmp_path / "_role_skill.py"
-        mutated_script.write_text(mutated, encoding="utf-8")
-
-        manifest = self._manifest_missing_skill_for(tmp_path, "worker")
-        result = subprocess.run(
-            [sys.executable, str(mutated_script), str(manifest), "worker"],
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, (
-            "the restored sentinel branch should reproduce the old "
-            f"behaviour (exit 0)\n{result.stdout!r}\n{result.stderr!r}"
-        )
-        assert result.stdout.strip() == "-", (
-            "the restored sentinel branch should print '-' for the same "
-            f"missing-skill-key manifest\n{result.stdout!r}"
-        )
+        with pytest.raises(ValueError, match="worker"):
+            gen.generate(tmp_path / "out", SKILLS_ROOT, manifest)
 
 
 class TestTheCommittedManifestResolvesEveryRole:

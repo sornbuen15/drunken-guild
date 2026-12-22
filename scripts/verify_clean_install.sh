@@ -20,6 +20,8 @@ FAKE_HOME="$WORK/home"
 STATE="$WORK/state"
 PROJECT="$WORK/sample-project"
 BIN=""
+EXE=""          # ".exe" for a Windows venv, set once the venv exists (DG-585)
+EXTRA_ENV=()    # what a wiped environment still needs on Windows (DG-585)
 
 PASS=0
 FAIL=0
@@ -37,6 +39,7 @@ clean_run() {
     HOME="$FAKE_HOME" \
     PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
     DRUNKEN_HOME="$STATE" \
+    ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
     "$@" 2>&1
 }
 
@@ -65,6 +68,28 @@ fi
 VENV="$WORK/venv"
 uv venv "$VENV" >/dev/null 2>&1
 
+# DG-585: a Windows venv keeps its executables in Scripts/ with an .exe suffix,
+# a POSIX one in bin/ with none. Hard-coding bin/ made every Windows run report
+# "install failed" while the Linux CI job passed, so ask the venv what it made.
+if [ -d "$VENV/Scripts" ] && [ ! -d "$VENV/bin" ]; then
+  BIN="$VENV/Scripts"
+  EXE=".exe"
+  # `env -i` also wipes what a Windows process needs to start and to find a
+  # home: Python reads USERPROFILE, not HOME, for `~`, and without SYSTEMROOT
+  # or TEMP parts of the standard library fail. Point them at the scratch room.
+  mkdir -p "$WORK/tmp"
+  win_tmp="$(cygpath -w "$WORK/tmp")"
+  EXTRA_ENV=(
+    "SYSTEMROOT=${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}"
+    "USERPROFILE=$(cygpath -w "$FAKE_HOME")"
+    "TEMP=$win_tmp"
+    "TMP=$win_tmp"
+  )
+else
+  BIN="$VENV/bin"
+fi
+echo "        bin directory: $BIN (executable suffix: '${EXE}')"
+
 # Install from an export of HEAD, not from the working tree.
 #
 # DG-355 is why. `pyproject.toml` still listed `src/service` as a package after
@@ -90,15 +115,20 @@ if HEAD_SHA="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null)"; then
 fi
 
 install_log="$(VIRTUAL_ENV="$VENV" uv pip install -q "$SOURCE" 2>&1)"
-BIN="$VENV/bin"
 
-if [ -x "$BIN/drunken-doctor" ]; then ok "installed from $SOURCE_NOTE"; else
-  bad "install failed"
+# Every console script a later step runs, so a missing one fails here by name
+# instead of as a confusing "command not found" three sections later.
+missing=""
+for script in drunken-doctor drunken-init drunken-install drunken-hook drunken-jira-mcp; do
+  [ -x "$BIN/$script$EXE" ] || missing="$missing $script$EXE"
+done
+if [ -z "$missing" ]; then ok "installed from $SOURCE_NOTE"; else
+  bad "install failed: missing in $BIN:$missing"
   printf '%s\n' "$install_log" | tail -n 12
   exit 1
 fi
 
-python_version="$("$BIN/python" -c 'import sys;print(".".join(map(str,sys.version_info[:2])))')"
+python_version="$("$BIN/python$EXE" -c 'import sys;print(".".join(map(str,sys.version_info[:2])))')"
 echo "        python $python_version"
 
 # ---------------------------------------------------------------------------
@@ -143,7 +173,7 @@ else
     bad "wheel build failed"
     printf '%s\n' "$build_log" | tail -n 12
   else
-    contents_out="$("$BIN/python" "$REPO/scripts/check_wheel_contents.py" "$wheel_file" 2>&1)"
+    contents_out="$("$BIN/python$EXE" "$REPO/scripts/check_wheel_contents.py" "$wheel_file" 2>&1)"
     if [ $? -eq 0 ]; then
       ok "wheel ships only its declared top-level modules"
     else
@@ -156,7 +186,7 @@ fi
 # ---------------------------------------------------------------------------
 say "1. Nothing configured — does it explain itself?"
 # ---------------------------------------------------------------------------
-out="$(clean_run "$BIN/drunken-doctor")"
+out="$(clean_run "$BIN/drunken-doctor$EXE")"
 status=$?
 
 check_contains "reports the missing registry"        "No registry at" "$out"
@@ -171,24 +201,46 @@ check_contains "state directory comes from the env"  "DRUNKEN_HOME"   "$out"
 # ---------------------------------------------------------------------------
 say "2. Follow the printed instruction — does setup actually complete?"
 # ---------------------------------------------------------------------------
-out="$(clean_run "$BIN/drunken-init" --project sample --path "$PROJECT")"
+out="$(clean_run "$BIN/drunken-init$EXE" --project sample --path "$PROJECT")"
 
 check_contains "drunken-init registers the project"  "registered      : sample" "$out"
 check_contains "writes a v2 registry"                "schema v2"                "$out"
 
 if [ -f "$STATE/projects.json" ]; then ok "registry file created"; else bad "no registry written"; fi
 
-# GNU stat first, BSD second. The other order silently misreports on Linux:
-# `stat -f` there means "filesystem status", which succeeds and prints something
-# entirely different, so the `||` fallback never fires.
-perms="$(stat -c '%a' "$STATE" 2>/dev/null || stat -f '%Lp' "$STATE" 2>/dev/null)"
-case "$perms" in
-  700)          ok  "state directory is owner-only (700)" ;;
-  [0-7][0-7][0-7]) bad "state directory is $perms, expected 700" ;;
-  *)            bad "could not read permissions of $STATE (stat returned: $perms)" ;;
-esac
+if [ "$EXE" = ".exe" ]; then
+  # DG-585: NTFS has no mode bits -- Git Bash's stat prints 755 for every
+  # directory whatever its ACL says. Owner-only there means what
+  # core.paths._secure_windows_path sets: inheritance removed, and no ACE for
+  # anyone outside the owner. Read the ACL itself, independently of that code.
+  acl="$(icacls "$(cygpath -w "$STATE")" 2>&1)"
+  if [ $? -ne 0 ]; then
+    bad "could not read the ACL of $STATE"; printf '%s\n' "$acl"
+  elif printf '%s' "$acl" | grep -qF '(I)'; then
+    bad "state directory still inherits ACL entries"; printf '%s\n' "$acl"
+  elif printf '%s' "$acl" | grep -qiE 'Everyone|BUILTIN\\Users|Authenticated Users'; then
+    bad "state directory is open to other users"; printf '%s\n' "$acl"
+  else
+    ok "state directory is owner-only (NTFS ACL, no inherited entries)"
+  fi
+else
+  # GNU stat first, BSD second. The other order silently misreports on Linux:
+  # `stat -f` there means "filesystem status", which succeeds and prints
+  # something entirely different, so the `||` fallback never fires.
+  perms="$(stat -c '%a' "$STATE" 2>/dev/null || stat -f '%Lp' "$STATE" 2>/dev/null)"
+  case "$perms" in
+    700)          ok  "state directory is owner-only (700)" ;;
+    [0-7][0-7][0-7]) bad "state directory is $perms, expected 700" ;;
+    *)            bad "could not read permissions of $STATE (stat returned: $perms)" ;;
+  esac
+fi
 
-out="$(clean_run "$BIN/drunken-doctor" --offline)"
+# DG-584: doctor's other advice — `drunken-install hook --apply`, the step GETTING_STARTED.md
+# lists — registers the PreToolUse deny floor; without it safety.floor_hook fails, as it should.
+out="$(clean_run "$BIN/drunken-install$EXE" hook --apply)"
+check_contains "hook --apply registers the deny floor" "PreToolUse hook" "$out"
+
+out="$(clean_run "$BIN/drunken-doctor$EXE" --offline)"
 status=$?
 [ "$status" -eq 0 ] && ok "doctor is clean after following its own advice" \
                     || { bad "doctor still failing after setup"; printf '%s\n' "$out"; }
@@ -196,7 +248,7 @@ status=$?
 # ---------------------------------------------------------------------------
 say "3. A token must not be able to enter the registry"
 # ---------------------------------------------------------------------------
-out="$(clean_run "$BIN/drunken-init" --project sample \
+out="$(clean_run "$BIN/drunken-init$EXE" --project sample \
         --jira-url https://example.atlassian.net \
         --jira-email someone@example.com \
         --jira-project-key SAMPLE \
@@ -206,7 +258,7 @@ check_contains "a bare token is rejected"       "no scheme"      "$out"
 check_absent   "the rejection does not echo it" "ATATT3xFfGF0-EXAMPLE" "$out"
 check_absent   "and it was not written to disk" "ATATT3xFfGF0" "$(cat "$STATE/projects.json")"
 
-out="$(clean_run "$BIN/drunken-init" --project sample \
+out="$(clean_run "$BIN/drunken-init$EXE" --project sample \
         --jira-url https://example.atlassian.net \
         --jira-email someone@example.com \
         --jira-project-key SAMPLE \
@@ -220,8 +272,9 @@ say "4. A bad credential must fail loudly, not look like an empty board"
 # Points at a host that cannot answer, which is enough to prove the check runs
 # and reports rather than silently returning nothing.
 out="$(env -i HOME="$FAKE_HOME" PATH="$BIN:/usr/bin:/bin" DRUNKEN_HOME="$STATE" \
+        ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
         SAMPLE_JIRA_TOKEN="not-a-real-token" \
-        "$BIN/drunken-doctor" --project sample 2>&1)"
+        "$BIN/drunken-doctor$EXE" --project sample 2>&1)"
 status=$?
 
 check_contains "the credential resolved from its reference" "env://SAMPLE_JIRA_TOKEN" "$out"
@@ -238,7 +291,7 @@ say "5. The MCP servers start for a host that knows nothing about us"
 for server in drunken-jira-mcp; do
   # The server logs to its own stderr, which the client inherits, so only the
   # last line is ours.
-  count="$(clean_run "$BIN/python" - "$BIN/$server" <<'PY' | tail -n1
+  count="$(clean_run "$BIN/python$EXE" - "$BIN/$server$EXE" <<'PY' | tail -n1
 import asyncio, sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client

@@ -169,6 +169,10 @@ roles run in sequence in one session. The installer generates the adapters.
 QA, security, DevOps and principal-engineering viewpoints are specializations or decision lenses
 by default. A specialist becomes a separate agent only when isolated context, separate authority,
 independent review or useful parallel work justifies the coordination cost.
+**Amended:** 2026-12-14 — platform and domain specialist agents (mobile, desktop, Laravel, fintech,
+insurance, voice, AI memory, agentic systems) and the duplicate engineering personas (fullstack,
+QA, security, principal) leave the guild. Their rules move into the engineering skills of REQ-039
+or the core roles; a stack-specific need is met by the project, not by a shipped persona.
 
 ### REQ-015 — CLAUDE.md is a one-line adapter
 **Class:** Must
@@ -402,6 +406,9 @@ output, completion evidence, authority boundary and hand-off. One policy has one
 wrappers point to it rather than restating it. The index aids discovery but is not activation.
 Positive, paraphrased, negative and composition scenarios prove that descriptions and routes select
 the skill without relying on one keyword form.
+**Amended:** 2026-12-14 — a skill states when and how much to apply a method; it does not teach the
+method. Knowledge the model already has (what TDD, DDD, STRIDE or the test pyramid are) is not
+written into a skill.
 
 ### REQ-033 — Safety has three explicit control levels
 **Class:** Must
@@ -432,6 +439,42 @@ provider-specific setup, troubleshooting/recovery and detailed reference. A read
 success without reading every page, while consequential prerequisites, effects and limits remain
 available. Commands and internal links are checked against the release they document; brevity by
 itself is not a pass criterion.
+
+### REQ-038 — Fences, not more rules
+**Class:** Must
+**Acceptance:** Every "never" or "must" statement in the AI layer is one of three things. A
+**fence** is checked by a machine (a hook, CI, a permission or a test) and is stated in prose only
+as one line that points at its check. A **principle** is one of at most seven ordered principles in
+`AGENTS.md`, whose order resolves a conflict: safety, then the owner's instruction, then evidence,
+then ticket scope, then speed. Anything else is **deleted**. A test fails when a skill or agent
+restates a fence's rule or states a rule outside this classification. Every fence has an exit
+(ask the Boss), and its false denials are measured.
+**Decided:** 2026-12-14 — the Boss: however carefully rules are written, they end up contradicting
+one another in practice, so the guild fences the space instead of adding rules. Measured the same
+day: 172 FATAL and 120 HIGH constraints, 362 never/must lines, 34 duplicated rules across skills,
+extras and agents.
+
+### REQ-039 — A minimal engineering skill set, separate from workflow
+**Class:** Must
+**Acceptance:** The guild ships two kinds of skill. **Workflow** skills say how work moves (`/prd`
+through `/audit`, `git-workflow`, `jira-tickets`, `ask-boss`, `session-checkpoint`).
+**Engineering** skills say how each step is done well, and the set is exactly: `design` (with the
+threat model of REQ-040), `testing`, `secure-by-design`, `frontend`, `ci-cd`, `infra` and
+`release-and-ops`. Each engineering skill has the shape When / How much / Done, carries no textbook
+knowledge, and names no language or framework; stack-specific commands come from the project. A
+workflow skill calls an engineering skill at its own step; an engineering skill knows nothing of
+the workflow's order. Quality is measured on a set of tasks in at least four languages, scored
+against senior criteria: scoping, proportion, risk-based testing, reversible change and evidence.
+**Decided:** 2026-12-14 — the Boss: the guild prepares only the skills software work really needs,
+ready for any language and at best-practice, senior level, not the work of a learner; CI and infra
+need skills too.
+
+### REQ-040 — Security starts at design
+**Class:** Must
+**Acceptance:** Every output of `design` includes a short threat model: the assets, the actors,
+the trust boundaries and how secrets are handled. The reviewer checks the change against it. The
+secret scan, static security scan and dependency audit are CI fences (REQ-038), not advice.
+**Decided:** 2026-12-14 — the Boss: security in design must not be forgotten.
 
 ## 2026-11-02 reframe traceability
 

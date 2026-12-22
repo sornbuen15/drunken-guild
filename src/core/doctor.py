@@ -30,7 +30,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final, Literal, Optional, Sequence
 
-from . import ai_layer, content_scan, install, orphans, paths, secrets
+from . import ai_layer, content_scan, guild_files, install, orphans, paths, secrets
 from . import worktrees as ai_worktrees
 from .config_gen import (
     count_pins,
@@ -846,7 +846,7 @@ def extras_skill_names(root: Path) -> set[str]:
 def external_skill_names(root: Path) -> set[str]:
     """Names declared third-party in ``skills/.external``.
 
-    Same file ``install_skills.sh`` reads: a name listed there is a deliberate
+    Same file ``drunken-install`` reads: a name listed there is a deliberate
     statement that this repository did not author it, so it is not reported as
     an unexplained extra either.
     """
@@ -867,7 +867,7 @@ def external_skill_names(root: Path) -> set[str]:
     return names
 
 
-#: Relative to the repository root. The single list both installers and this
+#: Relative to the repository root. The single list ``drunken-install`` and this
 #: module read, so "retired" means one thing everywhere (DG-359 review
 #: finding #1).
 RETIRED_SKILLS_FILE: Final = "scripts/install/retired_skills.txt"
@@ -966,7 +966,7 @@ def _check_ai_layer(report: Report, root: Optional[Path] = None) -> None:
 
     ``ok`` used to mean only "ours are present and correct" — the question this
     answered was always "are ours all there", never "is anything else there
-    too". `install_skills.sh` was run after the 2.0.0 re-scope and left 34
+    too". An install was run after the 2.0.0 re-scope and left 34
     retired skill directories installed beside the 11 this repository ships;
     this check reported "all 11 skills match the source" in the same run,
     because nothing it compared ever looked past the 11 it already knew about
@@ -1052,8 +1052,7 @@ def _check_ai_layer(report: Report, root: Optional[Path] = None) -> None:
         report.add(
             f"ai_layer.{name}",
             "warn",
-            "; ".join(parts)
-            + ". Run scripts/install/install_skills.sh — an install is the "
+            "; ".join(parts) + ". Run `drunken-install skills` — an install is the "
             "operator's to run, and pruning is opt-in and list-only by "
             "default (--prune to list, --prune --prune-apply to remove only "
             "the retired ones). An unrecognised name is never pruned "
@@ -1427,6 +1426,59 @@ def _check_prompt_hook(report: Report, settings_path: Optional[Path] = None) -> 
         "warn",
         f"UserPromptSubmit hook in {path} does not work: {reason}.",
         remediation="drunken-install hook --apply",
+    )
+
+
+def _check_floor_hook(report: Report, settings_path: Optional[Path] = None) -> None:
+    """Whether the deny floor guards every project from the user-level settings -- DG-584.
+
+    Before DG-584 nothing registered ``drunken-hook`` outside a project that tracked
+    ``.claude/settings.json``, which REQ-019 forbids, so the floor protected no guild project
+    and no check said so. A ``fail``, not a ``warn`` like the routing hooks: a missing route
+    costs a nudge; a missing floor lets an agent read ``.env``.
+
+    Same two layers as :func:`_check_prompt_hook` -- identify the shape, then trust only this
+    installation's own ``drunken-hook`` before running anything -- and the run is a probe a
+    working floor must deny (:func:`core.install.verify_floor_hook_command`), so a recorded
+    floor too old to carry the secret floor reads as not OK rather than present.
+    """
+    path = (
+        settings_path if settings_path is not None else install.default_settings_path()
+    )
+    plan = install.plan_floor_hook(path, remove=False)
+    if plan.action == "refused":
+        report.add("safety.floor_hook", "skip", f"{path}: {plan.reason}")
+        return
+    if plan.action != "already-present":
+        report.add(
+            "safety.floor_hook",
+            "fail",
+            f"No PreToolUse deny floor (drunken-hook) in {path}; no project is protected.",
+            remediation="drunken-install hook --apply",
+        )
+        return
+    if not install.is_trusted_floor_hook_command(plan.command):
+        report.add(
+            "safety.floor_hook",
+            "fail",
+            f"The PreToolUse floor entry in {path} points at {plan.command!r}, which is "
+            "not this installation's drunken-hook; not executed.",
+            remediation="drunken-install hook --apply",
+        )
+        return
+    ok, reason = install.verify_floor_hook_command(plan.command)
+    if ok:
+        report.add(
+            "safety.floor_hook",
+            "ok",
+            f"PreToolUse deny floor present in {path} and denies a Read of .env.",
+        )
+        return
+    report.add(
+        "safety.floor_hook",
+        "fail",
+        f"PreToolUse deny floor in {path} does not protect: {reason}.",
+        remediation="Reinstall the guild, then drunken-install hook --apply",
     )
 
 
@@ -3271,6 +3323,38 @@ def _check_git_hooks(
         _check_git_hooks_for_root(report, name, git_root)
 
 
+def _check_guild_files(report: Report) -> None:
+    """DG-578: every installed guild skill and agent still matches the checksum the installer
+    recorded. A changed or missing file is named by path: a guild rule was edited in place."""
+    name = "guild_files.integrity"
+    skills_root, agents_root = guild_files.default_roots()
+    if not skills_root.is_dir():
+        report.add(name, "skip", f"No skills are installed at {skills_root}.")
+        return
+    changed = guild_files.modified_files(skills_root, agents_root)
+    if changed is None:
+        report.add(
+            name,
+            "warn",
+            f"No checksum manifest in {skills_root}; installed guild files cannot be checked.",
+            remediation="drunken-install all (records the manifest)",
+        )
+        return
+    if changed:
+        report.add(
+            name,
+            "fail",
+            f"{len(changed)} installed guild file(s) differ from the install: "
+            + ", ".join(changed),
+            remediation="Change rules in the drunken-guild repository, then drunken-install all "
+            "to restore these files.",
+        )
+        return
+    report.add(
+        name, "ok", f"Installed guild files match the manifest in {skills_root}."
+    )
+
+
 def run_doctor(
     project: Optional[str] = None,
     registry: Optional[ProjectRegistry] = None,
@@ -3301,6 +3385,8 @@ def run_doctor(
     _check_routes(report)
     _check_session_hook(report)
     _check_prompt_hook(report)
+    _check_floor_hook(report)
+    _check_guild_files(report)
     _check_host_configs(report)
 
     if secrets.cached_refs():
@@ -3371,6 +3457,23 @@ def emit_requirements(out: Optional[str] = None) -> int:
     return 0
 
 
+def _review_main(review: Path, head: str) -> int:
+    """``--review``: print each evidence problem; 0 when there are none."""
+    from . import review_evidence
+
+    try:
+        text = review.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        print(f"FAIL  review.evidence  cannot read {review}: {exc}")
+        return 1
+    found = review_evidence.problems(text, head)
+    for problem in found:
+        print(f"FAIL  review.evidence  {problem}")
+    if not found:
+        print(f"OK    review.evidence  every check was re-run at the PR head {head}")
+    return 1 if found else 0
+
+
 def main() -> int:
     """Entry point for ``drunken-doctor``."""
     import argparse  # noqa: PLC0415 - CLI only
@@ -3401,7 +3504,25 @@ def main() -> int:
             "that honours it. Prints; never installs."
         ),
     )
+    parser.add_argument(
+        "--review",
+        metavar="FILE",
+        help=(
+            "Check a review's review-evidence block against --head and exit 1 on any "
+            "problem (DG-567). Runs no other check."
+        ),
+    )
+    parser.add_argument(
+        "--head",
+        metavar="SHA",
+        help="The PR head SHA, for --review: gh pr view <n> --json headRefOid -q .headRefOid",
+    )
     args = parser.parse_args()
+
+    if args.review is not None:
+        if not args.head:
+            parser.error("--review needs --head SHA")
+        return _review_main(Path(args.review), args.head)
 
     if args.requirements is not None:
         return emit_requirements(args.requirements or None)

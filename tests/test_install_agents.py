@@ -230,7 +230,7 @@ class TestThePackagedAdaptersAreFresh:
         for generated in sorted(out.glob("*.md")):
             shipped = (REPO / "agents" / generated.name).read_bytes()
             assert generated.read_bytes() == shipped, (
-                f"agents/{generated.name} is stale: regenerate it with scripts/install/install_agents"
+                f"agents/{generated.name} is stale: regenerate it with scripts/install/build_indexes.py"
             )
 
 

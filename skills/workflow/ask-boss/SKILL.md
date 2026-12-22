@@ -59,22 +59,22 @@ description: >
 
       Then say in your own output that the task is waiting on an answer, and move on. "Parking" a
       task means exactly that: do not perform the step, and choose something else. There is no
-      board to mark it on — Jira's status and assignee are the only record, and there is no second
-      one to keep in sync.
+      board to mark it on: when the project tracks work in Jira, its status and assignee are the
+      record; otherwise your own output is. Do not keep a second record in sync.
     </step>
 
     <step n="3" name="Finish what you started">
-      Take the next unblocked ticket, or whatever the current task does not depend on. An answer
-      arriving is never a reason to abandon work half-done: finish, then act. Half-applied
+      Take the next unblocked ticket, or whatever the current task does not depend on. When an answer
+      arrives, finish the work in hand, then act on it. Half-applied
       permission leaves the repo in a state nobody can reason about.
     </step>
 
     <step n="4" name="Pick the answer up at a boundary">
       The Boss answers in the conversation, this session or the next one. Read it when you
-      **finish a task or start a session — never mid-task.**
+      **finish a task or start a session, not mid-task.**
 
       Nothing expires and nothing is killed for going unanswered. A question they have not reached
-      yet is not an error condition, and the work is never thrown away for it.
+      yet is not an error condition, and the parked work is kept.
     </step>
 
     <step n="5" name="Nothing left to do">

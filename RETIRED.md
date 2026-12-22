@@ -3,9 +3,10 @@
 What this project has withdrawn, why, and what took its place. **This file is the record;
 the content itself is not tracked.**
 
-`_not_used/` still exists on disk, and an agent still moves retired things into it rather than
-deleting them. It is no longer committed (DG-291). Nothing was lost in making that change — every
-path below is reachable from the commit named beside it.
+Retiring a tracked file means removing it with Git in an authorized change and adding a row here in
+the same change; history keeps the content. Older rows went through `_not_used/`, a directory that
+stopped being committed (DG-291) and is no longer used for new retirements. Every path below is
+reachable from the commit named beside it.
 
 ## Why the content is not published
 
@@ -53,6 +54,8 @@ repository, and it cost more than disk:
 
 | `skills/documents/task-answers/` | answered only questions about ongoing technical work, leaving ordinary conversation outside its scope; the owner asked for one general response standard | `skills/documents/clear-responses/SKILL.md` | `f37c8b6`, at its original path |
 | `hub-and-session-monitoring/` — `drunken-hub`, Dashboard/control assets, live-session discovery, session metadata storage, Codex child observation, their documentation and tests | the owner reviewed the shipped product and found that provider-limited observations did not deliver the machine-wide agent, session, subagent, task and ticket visibility needed to justify operating it; task dispatch was secondary and did not make the product valuable | nothing; project resources, workflow, registry, Jira integration and reusable worktree support remain | the parent commit of the retirement change, at the original paths |
+| `scripts/verify_dg517_headings.py`, `scripts/verify_dg522_headings.py` | one-time proofs that two documentation rewrites lost no heading; they compare against a branch point that is long merged, and nothing runs them | nothing; the rewrites are merged | `ecfefa0`, at their original paths |
+| `scripts/install/install_skills.sh`, `install_skills.ps1`, `install_agents.sh`, `install_agents.ps1`, `_truncate.py`, `_role_skill.py` | four shell installers doing what `drunken-install` does, once per platform, and disagreeing with each other | `drunken-install` installs; `scripts/install/build_indexes.py` rebuilds the committed indexes and role agents | `ec95e10`, at their original paths |
 
 ## Recovering one
 
@@ -72,6 +75,6 @@ commits.
 
 ## Adding to this list
 
-Move the thing into `_not_used/` as before, then add a row here. The row is the part that is
-committed, so it has to carry the reason on its own — "see the directory" points at something a
-fresh clone does not have.
+Remove the file with `git rm` and add a row here in the same change: what went, why, what replaced
+it, and a commit to recover it from. The row has to carry the reason on its own; the content is
+only in history.

@@ -95,7 +95,7 @@ description: >
   </question_shape>
 
   <starting_states>
-    REQ-024: this step runs in whatever state it finds and never asks whether it may be
+    REQ-024: this step runs in whatever state it finds without asking whether it may be
     skipped. It names what it found as its starting point, and finishes fast when there is
     nothing to change.
 
@@ -125,9 +125,7 @@ description: >
     <constraint priority="FATAL">Requires no MCP server. It reads and writes files and asks questions.</constraint>
     <constraint priority="FATAL">This step writes no Jira ticket and moves nothing onto a board.</constraint>
     <constraint priority="FATAL">Never answer a question yourself, and never record an assumption as a decision.</constraint>
-    <constraint priority="FATAL">Never add, drop or renumber a requirement id. Amending text is this step's job; the id set is `/prd`'s.</constraint>
-    <constraint priority="HIGH">Never create or write to `.claude/board/` or `.agents/board/`.</constraint>
-    <constraint priority="HIGH">All output must be in English.</constraint>
+    <constraint priority="FATAL">Amending text is this step's job; the id set is `/prd`'s. Requirement ids are fenced by CI (Requirement ids).</constraint>
   </constraints>
 
   <output_format>

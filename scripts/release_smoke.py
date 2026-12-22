@@ -21,6 +21,8 @@ mocks or stubs the installer:
 7. ``drunken-install hook --apply`` twice — the first must record the temp venv's OWN
    ``drunken-install`` executable (DG-514 blocker B) for BOTH the SessionStart and the
    UserPromptSubmit entry (DG-515), the second must say "already present".
+7b. The ``PreToolUse`` entry ``hook --apply`` wrote names this venv's own ``drunken-hook``,
+    and that command denies a ``.env`` Read from a bare project (DG-584).
 8. ``drunken-install route`` — a matching prompt on stdin must name an installed skill, under
    600 characters; an unmatched prompt must print nothing at all (DG-515).
 9. ``drunken-install context`` — valid JSON, at most 2,500 characters, naming ``/prd`` and
@@ -263,6 +265,63 @@ def _doctor_check_status(
     return status in ok_statuses, f"status={status!r}: {match.get('detail', '')}"
 
 
+def _check_floor_entry(
+    report: SmokeReport, fake_home: Path, venv_dir: Path, env: dict[str, str]
+) -> None:
+    """DG-584: the temp HOME's settings carry a PreToolUse entry naming this venv's own
+    ``drunken-hook``, and that recorded command refuses a ``.env`` Read from a bare project."""
+    settings_path = fake_home / ".claude" / "settings.json"
+    expected = os.path.normcase(str(_exe(venv_dir, "drunken-hook")))
+    command = ""
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        for entry in settings.get("hooks", {}).get("PreToolUse", []):
+            for hook in entry.get("hooks", []):
+                if "drunken-hook" in str(hook.get("command", "")):
+                    command = str(hook["command"])
+    except (OSError, ValueError, AttributeError) as exc:
+        report.record("hook.floor_entry_names_this_venv", False, f"unreadable: {exc}")
+        report.record("hook.floor_denies_dotenv", False, "no entry to run")
+        return
+    program = command.strip().strip('"').strip("'")
+    names_venv = bool(command) and os.path.normcase(program) == expected
+    report.record(
+        "hook.floor_entry_names_this_venv",
+        names_venv,
+        program
+        if names_venv
+        else f"PreToolUse command {command!r}, expected {expected}",
+    )
+    if not command:
+        report.record("hook.floor_denies_dotenv", False, "no entry to run")
+        return
+    project = fake_home / "alpha-project"
+    project.mkdir(exist_ok=True)
+    probe = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": str(project / ".env")},
+            "cwd": str(project),
+        }
+    )
+    proc = subprocess.run(  # nosec B603 - the venv's own console script, no shell
+        [program],
+        input=probe,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        check=False,
+    )
+    denied = '"permissionDecision": "deny"' in proc.stdout
+    report.record(
+        "hook.floor_denies_dotenv",
+        denied,
+        "denied" if denied else (proc.stdout + proc.stderr).strip()[-300:],
+    )
+
+
 def run_smoke(report: SmokeReport, venv_dir: Path, fake_home: Path) -> None:
     env = _fake_home_env(fake_home)
     drunken_install = _exe(venv_dir, "drunken-install")
@@ -364,6 +423,10 @@ def run_smoke(report: SmokeReport, venv_dir: Path, fake_home: Path) -> None:
     # against the real temp HOME install.
     _check_route_command(report, drunken_install, env)
 
+    # DG-584: the PreToolUse deny floor `hook --apply` just merged in -- named for this venv's
+    # own drunken-hook, and actually refusing a `.env` Read through that recorded command.
+    _check_floor_entry(report, fake_home, venv_dir, env)
+
     context_result = _run([str(drunken_install), "context"], env=env)
     context_text = context_result.stdout.strip()
     context_ok = False
@@ -399,9 +462,11 @@ def run_smoke(report: SmokeReport, venv_dir: Path, fake_home: Path) -> None:
     session_hook_ok = False
     prompt_hook_ok = False
     orphans_ok = False
+    floor_ok = False
     doctor_detail = ""
     prompt_doctor_detail = ""
     orphans_detail = ""
+    floor_detail = ""
     if doctor_result.returncode in (
         0,
         1,
@@ -428,14 +493,21 @@ def run_smoke(report: SmokeReport, venv_dir: Path, fake_home: Path) -> None:
             orphans_ok, orphans_detail = _doctor_check_status(
                 checks, "processes.orphans", ("ok", "warn", "skip")
             )
+            # DG-584: the floor `hook --apply` registered must read "ok" -- present, this
+            # installation's own, and denying the probe.
+            floor_ok, floor_detail = _doctor_check_status(
+                checks, "safety.floor_hook", ("ok",)
+            )
     else:
         doctor_detail = (doctor_result.stdout + doctor_result.stderr)[-300:]
         prompt_doctor_detail = doctor_detail
         orphans_detail = doctor_detail
+        floor_detail = doctor_detail
         orphans_ok = False
     report.record("doctor.routes_session_hook_ok", session_hook_ok, doctor_detail)
     report.record("doctor.routes_prompt_hook_ok", prompt_hook_ok, prompt_doctor_detail)
     report.record("doctor.processes_orphans_present", orphans_ok, orphans_detail)
+    report.record("doctor.safety_floor_hook_ok", floor_ok, floor_detail)
 
     after_settings = _snapshot(_REAL_SETTINGS)
     after_registry = _snapshot(_REAL_REGISTRY)

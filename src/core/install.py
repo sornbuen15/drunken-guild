@@ -4,9 +4,8 @@ REQ-022: a new skill reaches a machine that has the guild installed with one com
 model call. The skills travel inside the wheel as ``drunken_skills`` (DG-498); this reads that copy —
 or, run from a source checkout, the repository's own ``skills/`` — and makes the target match it.
 
-It does what ``scripts/install/install_skills.sh`` and ``.ps1`` do, in one place that behaves the same
-on Windows and POSIX (the two scripts disagreed: DG-455 a case-only name, DG-458 ``$env:HOME`` not
-sandboxing, DG-488 a missing BOM). The scripts stay until this has shipped.
+It is the only installer, and it behaves the same on Windows and POSIX. The shell scripts it
+replaced disagreed with each other; ``RETIRED.md`` records them.
 
 * **Install/update:** each skill folder is copied file by file; a file is rewritten only when its
   bytes differ, through a temporary file and an atomic replace, so an interrupted run leaves either
@@ -370,8 +369,7 @@ def _find_orphans(
     not "retired", not "unrecognised" — because ``drunken-install extras`` put it there on
     purpose, and a name can be on ``retired_skills.txt`` *and* shipped today under
     ``drunken-extras`` at the same time (DG-514): "currently shipped elsewhere" must win over "on
-    the retired list", the same rule ``install_skills.sh``/``.ps1`` and ``doctor.py`` already
-    apply — this was the one place in the Python installer that had never been taught it.
+    the retired list", the same rule ``doctor.py`` applies.
     """
     orphans: list[Orphan] = []
     for name in _installed_names(target_root):
@@ -841,8 +839,9 @@ def build_parser() -> argparse.ArgumentParser:
     hook = sub.add_parser(
         "hook",
         help=(
-            "manage the SessionStart hook ('drunken-install context') and the "
-            "UserPromptSubmit hook ('drunken-install route'), merged together"
+            "manage the SessionStart hook ('drunken-install context'), the "
+            "UserPromptSubmit hook ('drunken-install route') and the PreToolUse "
+            "deny floor ('drunken-hook'), merged together"
         ),
     )
     hook.add_argument(
@@ -987,18 +986,21 @@ def _print_status(report: StatusReport) -> None:
 #: rule plus what this machine actually has installed, so an agent is told
 #: once, every session, rather than relying on a file that may not exist or a
 #: model that may not remember.
+#:
+#: It suggests and never orders: the project's AGENTS.md decides what is authorized, and an order
+#: here turned a question into a build.
 ROUTING_RULE: Final = (
-    "Guild routing, read before doing the work yourself: a new project or a "
-    "requirement that changed -> run /prd, then /clarify, /ddd, /breakdown, in "
-    "that order. A ticket that is ready to build -> run /build, carried out by "
-    "the worker agent; its pull request is read by the reviewer agent before "
-    "the Boss merges it. Planning or breaking work into tickets -> use the "
-    "manager agent. A Jira ticket to write, read or move -> use /jira-tickets. "
-    "Git: branch, commit, PR, merge strategy -> use /git-workflow. End of day "
-    "or closing a session -> run /audit. Call the skill or agent with the "
-    "Skill or Agent tool instead of doing the work yourself. When the project "
-    "already has an example of what is asked, follow it and do not ask the "
-    "Boss which option to choose."
+    "Guild routing, a suggestion only: AGENTS.md and the Boss decide what is "
+    "authorized. A question, review or plan is answered, not built. When the "
+    "work fits, these help: a new project or a requirement that changed -> "
+    "/prd, then /clarify, /ddd, /breakdown, in that order. An approved task "
+    "ready to build -> /build, in the worker role. A change to review -> the "
+    "reviewer role. Planning or breaking work into tickets -> the manager "
+    "role. A Jira ticket, if the project uses Jira -> /jira-tickets. Git: "
+    "branch, commit, PR, merge strategy -> /git-workflow. End of day or "
+    "closing a session -> /audit. Open one with the Skill or Agent tool; skip "
+    "them when the work is small or none fits. When the project already has "
+    "an example of what is asked, follow it."
 )
 
 #: The bare command, used only when nothing resolves to an absolute path
@@ -1221,7 +1223,7 @@ def context_json(skills_target: Path, agents_target: Path) -> str:
 
 
 #: DG-515: a ``SessionStart`` hook speaks once, at the top of a session. A later prompt on an
-#: existing project — "add a test", "fix this bug", "ทำหน้า login ให้หน่อย" — gets no routing
+#: existing project — "add a test", "fix this bug", a Thai "make the login page" — gets no routing
 #: nudge at all: the FINDING measured 0 Skill calls in 24 runs under the guild block, the
 #: ``SessionStart`` hook, installed extras and a wider routing table alone. ``drunken-install
 #: route`` is the ``UserPromptSubmit`` hook that reads a prompt and says which skill or agent to
@@ -1237,8 +1239,15 @@ GUILD_ROUTE_FALLBACK: Final = "drunken-install route"
 #: DG-521 SCOPE item 2: a role name (installed as both a skill and an agent) is called through
 #: the Agent tool with its subagent_type; everything else is called through the Skill tool --
 #: see :func:`_render_route_text`, which fills in the clause(s) between these two.
-_ROUTE_PREFIX: Final = "Guild routing for this prompt: before doing the work, call "
-_ROUTE_SUFFIX: Final = ". Do this first, then follow what it says."
+_ROUTE_PREFIX: Final = (
+    "Guild routing suggestion for this prompt: if it asks for this work, use "
+)
+#: DG-566: the hook only suggests. It used to end ". Do this first, then follow what it says.",
+#: an order that turned a question into a build -- measured right in 16 of 28 prompts.
+_ROUTE_SUFFIX: Final = (
+    ". Skip it when the prompt does not ask for this work; AGENTS.md and the Boss "
+    "decide what is authorized."
+)
 
 
 def _route_table_path() -> Path:
@@ -1269,6 +1278,88 @@ def _load_route_table() -> list[dict[str, Any]]:
     return [row for row in data if isinstance(row, dict)]
 
 
+def _load_no_action() -> Optional[dict[str, Any]]:
+    """``data/route_no_action.json`` (DG-566), or ``None`` when it cannot be read.
+
+    Never raises. ``None`` makes :func:`_reads_as_no_action` answer yes for every prompt, so a
+    broken install says less (no build/worker suggestion), never something wrong.
+    """
+    packaged = importlib_resources.files("core").joinpath("data/route_no_action.json")
+    path = Path(str(packaged))
+    if not path.is_file():
+        path = _SOURCE_TREE / "src" / "core" / "data" / "route_no_action.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _strings(data: dict[str, Any], key: str) -> list[str]:
+    raw = data.get(key)
+    if not isinstance(raw, list):
+        return []
+    return [_normalize_for_match(s) for s in raw if isinstance(s, str) and s]
+
+
+#: Thai vowel signs and tone marks (U+0E31, U+0E34-U+0E3A, U+0E47-U+0E4E). A marker word
+#: followed by one is the start of a longer word, not the marker itself: the question particle
+#: "mai" (U+0E44 U+0E2B U+0E21) plus a tone mark spells "burnt", as in "the server crashed".
+_THAI_COMBINING: Final = "\u0e31\u0e34-\u0e3a\u0e47-\u0e4e"
+
+
+def _thai_marker_hit(prompt: str, data: dict[str, Any]) -> bool:
+    """A Thai question/analysis word in *prompt*, matched as spelled (tone marks kept, unlike
+    :func:`_normalize_for_match`), after removing the ``thai_not`` phrases."""
+    text = prompt.lower()
+    for phrase in data.get("thai_not") or []:
+        if isinstance(phrase, str) and phrase:
+            text = text.replace(phrase, " ")
+    for word in data.get("thai") or []:
+        if isinstance(word, str) and word:
+            if re.search(re.escape(word) + f"(?![{_THAI_COMBINING}])", text):
+                return True
+    return False
+
+
+def _reads_as_no_action(prompt: str, data: Optional[dict[str, Any]]) -> bool:
+    """Does *prompt* read as a question, an explanation, an analysis, a review or a plan?
+
+    Such a prompt does not authorize a change (AGENTS.md "Intent and authority"), so it must not
+    be routed to the build/worker path. Any ``?``, a Thai question or analysis word anywhere, an
+    English phrase anywhere, or an English question/review word opening any sentence.
+    """
+    if data is None:
+        return True
+    text = _normalize_for_match(prompt)
+    if "?" in text or "？" in text:
+        return True
+    if _thai_marker_hit(prompt, data):
+        return True
+    if any(_keyword_hits(phrase, text) for phrase in _strings(data, "phrases")):
+        return True
+    leading = _strings(data, "leading")
+    for sentence in re.split(r"[.!;:\n]+", text):
+        words = sentence.strip()
+        if words.startswith("please "):
+            words = words[len("please ") :].lstrip()
+        for lead in leading:
+            if words == lead or re.match(re.escape(lead) + r"(?![a-z0-9'])", words):
+                return True
+    return False
+
+
+def _no_action_drops(data: Optional[dict[str, Any]]) -> set[str]:
+    """The names a no-action prompt never gets -- the file's ``drop`` list, or build and worker
+    when the file is unreadable."""
+    if data is None:
+        return {"build", "worker"}
+    raw = data.get("drop")
+    if not isinstance(raw, list):
+        return {"build", "worker"}
+    return {s for s in raw if isinstance(s, str)} | {"build", "worker"}
+
+
 #: A Latin keyword this short is a real word on its own ("ui", "ux", "api", "pr") and a
 #: substring of something unrelated often enough to misfire as a bare `in` check — "build"
 #: contains "ui", "required" contains "ui", "rapid" contains "api", "print"/"approve" contain
@@ -1276,10 +1367,10 @@ def _load_route_table() -> list[dict[str, Any]]:
 #: this length a Latin keyword is treated as a phrase and a plain substring check is kept.
 _WORD_BOUNDARY_MAX_LEN: Final = 3
 
-#: Thai combining tone marks (ไม้เอก ไม้โท ไม้ตรี ไม้จัตวา) — stripped from both the keyword
-#: table and the prompt before comparing, so a real user's "บั๊ก" and this table's "บัก" compare
-#: equal (DG-515 follow-up item 3) instead of silently missing each other.
-_THAI_TONE_MARKS: Final = str.maketrans("", "", "่้๊๋")
+#: Thai combining tone marks (U+0E48 to U+0E4B) — stripped from both the keyword table
+#: and the prompt before comparing, so a word typed with a tone mark and the same word stored
+#: without one compare equal (DG-515 follow-up item 3) instead of silently missing each other.
+_THAI_TONE_MARKS: Final = str.maketrans("", "", "\u0e48\u0e49\u0e4a\u0e4b")
 
 _WORD_BOUNDARY_CHARS = "a-z0-9"
 
@@ -1338,7 +1429,9 @@ _ROUTE_STDIN_CAP: Final = 65536
 
 _FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)")
 _QUOTE_LINE_RE = re.compile(r"^\s*>")
-_PASTED_TAG_OPEN_RE = re.compile(r"^\s*<([a-zA-Z][\w-]*)>\s*$")
+#: DG-600: the harness writes ``<pasted_content id="68d5">``; an opening tag with attributes
+#: is still an opening tag, or the pasted text inside it is read as the request.
+_PASTED_TAG_OPEN_RE = re.compile(r"^\s*<([a-zA-Z][\w-]*)(?:\s+[^<>]*)?>\s*$")
 _PASTED_TAG_CLOSE_RE = re.compile(r"^\s*</([a-zA-Z][\w-]*)>\s*$")
 
 #: DG-521 SCOPE item 1/3: a line that looks like one row of a ``drunken-doctor`` style report --
@@ -1367,6 +1460,16 @@ def _is_log_looking_line(line: str) -> bool:
         or _LOG_SUMMARY_LINE_RE.search(line)
         or _LOG_TABULAR_LINE_RE.search(line)
     )
+
+
+#: DG-600: the opening the harness writes when it resumes a session after compaction. The
+#: summary that follows restates the whole earlier session, so every step keyword appears in
+#: it; 24 of 437 recorded suggestions were made on one (docs/fences.md).
+_COMPACTION_SUMMARY_OPENING = "This session is being continued from a previous conversation that ran out of context."
+
+
+def _is_compaction_summary(prompt: str) -> bool:
+    return prompt.lstrip().startswith(_COMPACTION_SUMMARY_OPENING)
 
 
 def _strip_noise(text: str) -> str:
@@ -1613,10 +1716,16 @@ def route_text(prompt: str, skills_target: Path, agents_target: Path) -> str:
     """
     if not isinstance(prompt, str) or not prompt:
         return ""
+    if _is_compaction_summary(prompt):
+        return ""
     cleaned = _strip_noise(prompt[:_ROUTE_STDIN_CAP])[:_ROUTE_PROMPT_PREFIX_LEN]
     if not cleaned.strip():
         return ""
     candidates = _matched_names(cleaned, _load_route_table())
+    no_action = _load_no_action()
+    if candidates and _reads_as_no_action(cleaned, no_action):
+        dropped = _no_action_drops(no_action)
+        candidates = [n for n in candidates if n not in dropped]
     if not candidates:
         return ""
     skills_target = Path(skills_target)
@@ -1791,6 +1900,43 @@ def resolve_route_hook_command() -> tuple[str, bool]:
     return _resolve_drunken_install_command("route", GUILD_ROUTE_FALLBACK)
 
 
+#: DG-584: the bare fallback for the user-level ``PreToolUse`` deny floor, and the two
+#: basenames its program may legitimately have, compared casefolded.
+GUILD_FLOOR_FALLBACK: Final = "drunken-hook"
+_FLOOR_PROGRAM_BASENAMES: Final = frozenset({"drunken-hook", "drunken-hook.exe"})
+
+#: Seconds the harness gives the floor per call -- the same as the project-level entry this
+#: repository's own ``.claude/settings.json`` has always carried.
+_FLOOR_HOOK_TIMEOUT: Final = 30
+
+
+def resolve_floor_hook_command() -> tuple[str, bool]:
+    """The command the user-level ``PreToolUse`` deny floor should run, and whether it resolved.
+
+    DG-584: before this, nothing registered ``drunken-hook`` outside a project that tracked
+    ``.claude/settings.json`` -- which REQ-019 forbids -- so the floor protected no guild
+    project. Same rule as :func:`resolve_hook_command`: whoever runs the setup is who the hook
+    runs later, so the ``drunken-hook`` beside the running ``drunken-install`` comes first,
+    then the one beside this interpreter, then ``drunken-hook`` on PATH. One token, quoted:
+    the floor takes its event on stdin and no subcommand.
+    """
+    # os.path, not pathlib.Path -- see _running_drunken_install's docstring for why.
+    name = "drunken-hook.exe" if os.name == "nt" else "drunken-hook"
+    directories = []
+    running = _running_drunken_install()
+    if running:
+        directories.append(os.path.dirname(running))
+    directories.append(os.path.dirname(sys.executable))
+    for directory in directories:
+        candidate = os.path.abspath(os.path.join(directory, name))
+        if os.path.isfile(candidate):
+            return _quote_path_for_command(candidate), True
+    found = shutil.which("drunken-hook")
+    if found:
+        return _quote_path_for_command(found), True
+    return GUILD_FLOOR_FALLBACK, False
+
+
 def _load_settings(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -1903,6 +2049,50 @@ def _guild_route_command_in(settings: dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _is_guild_floor_command(command: Any) -> bool:
+    """Is *command* exactly one token naming ``drunken-hook`` -- nothing else? (DG-584)
+
+    A project's own ``uv run ... drunken-hook`` entry is deliberately *not* ours: it lives in
+    that project's settings, and ``--remove`` must never take it. Identification only; see
+    :func:`is_trusted_floor_hook_command` for execution-time trust.
+    """
+    if not isinstance(command, str):
+        return False
+    try:
+        argv = _split_hook_command(command)
+    except ValueError:
+        return False
+    if len(argv) != 1:
+        return False
+    return Path(argv[0]).name.casefold() in _FLOOR_PROGRAM_BASENAMES
+
+
+def _is_guild_floor_entry(hook_entry: Any) -> bool:
+    if not isinstance(hook_entry, dict):
+        return False
+    return any(
+        isinstance(h, dict) and _is_guild_floor_command(h.get("command"))
+        for h in hook_entry.get("hooks") or []
+    )
+
+
+def _guild_floor_command_in(settings: dict[str, Any]) -> Optional[str]:
+    """The command of the guild's own PreToolUse floor entry, if one is there."""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return None
+    pre_tool_use = hooks.get("PreToolUse")
+    if not isinstance(pre_tool_use, list):
+        return None
+    for entry in pre_tool_use:
+        if not isinstance(entry, dict):
+            continue
+        for h in entry.get("hooks") or []:
+            if isinstance(h, dict) and _is_guild_floor_command(h.get("command")):
+                return str(h.get("command"))
+    return None
+
+
 def _unresolved_warning() -> str:
     return (
         "could not resolve an absolute path to drunken-install; using the bare "
@@ -1986,6 +2176,54 @@ def plan_route_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
         find_command=_guild_route_command_in,
         resolver=resolve_route_hook_command,
     )
+
+
+def plan_floor_hook(settings_path: Path, *, remove: bool = False) -> HookPlan:
+    """What applying (or removing) the guild's PreToolUse deny floor would do. Read-only
+    (DG-584)."""
+    return _plan_hook_generic(
+        settings_path,
+        remove=remove,
+        find_command=_guild_floor_command_in,
+        resolver=resolve_floor_hook_command,
+    )
+
+
+def _merge_add_floor(settings: dict[str, Any], command: str) -> dict[str, Any]:
+    """Append the floor entry to ``PreToolUse``, after every entry already there (DG-584).
+    Matcher ``*``: a floor that sees only some tools is not a floor."""
+    new_settings = dict(settings)
+    hooks = dict(settings.get("hooks") or {})
+    pre_tool_use = list(hooks.get("PreToolUse") or [])
+    pre_tool_use.append(
+        {
+            "matcher": "*",
+            "hooks": [
+                {"type": "command", "command": command, "timeout": _FLOOR_HOOK_TIMEOUT}
+            ],
+        }
+    )
+    hooks["PreToolUse"] = pre_tool_use
+    new_settings["hooks"] = hooks
+    return new_settings
+
+
+def _merge_remove_floor(settings: dict[str, Any]) -> dict[str, Any]:
+    """The floor twin of :func:`_merge_remove`: every other PreToolUse entry stays."""
+    new_settings = dict(settings)
+    hooks = dict(settings.get("hooks") or {})
+    pre_tool_use = [
+        e for e in (hooks.get("PreToolUse") or []) if not _is_guild_floor_entry(e)
+    ]
+    if pre_tool_use:
+        hooks["PreToolUse"] = pre_tool_use
+    else:
+        hooks.pop("PreToolUse", None)
+    if hooks:
+        new_settings["hooks"] = hooks
+    else:
+        new_settings.pop("hooks", None)
+    return new_settings
 
 
 def _merge_add(settings: dict[str, Any], command: str) -> dict[str, Any]:
@@ -2183,6 +2421,21 @@ def apply_route_hook(
     )
 
 
+def apply_floor_hook(
+    settings_path: Path, *, apply: bool = False, remove: bool = False
+) -> HookPlan:
+    """Plan (``apply=False``) or perform adding/removing the guild's PreToolUse deny floor
+    (DG-584) -- same plan-first, backup, idempotent, concurrent-edit-aborting merge."""
+    return _apply_hook_generic(
+        settings_path,
+        apply=apply,
+        remove=remove,
+        plan_fn=plan_floor_hook,
+        merge_add=_merge_add_floor,
+        merge_remove=_merge_remove_floor,
+    )
+
+
 def _split_hook_command(command: str) -> list[str]:
     """``[program, *args]`` for a command this tool itself generated.
 
@@ -2263,6 +2516,85 @@ def is_trusted_route_hook_command(command: str) -> bool:
     if found and _real_path(found) == candidate:
         return True
     return False
+
+
+def is_trusted_floor_hook_command(command: str) -> bool:
+    """The floor twin of :func:`is_trusted_hook_command` (DG-584): the recorded program must
+    resolve to this installation's own ``drunken-hook`` before the doctor runs it."""
+    argv = _split_hook_command(command)
+    if not argv:
+        return False
+    candidate = _real_path(argv[0])
+
+    current_command, resolved = resolve_floor_hook_command()
+    if resolved:
+        current_argv = _split_hook_command(current_command)
+        if current_argv and _real_path(current_argv[0]) == candidate:
+            return True
+
+    found = shutil.which("drunken-hook")
+    if found and _real_path(found) == candidate:
+        return True
+    return False
+
+
+def verify_floor_hook_command(
+    command: str, *, timeout: float = 10.0
+) -> tuple[bool, str]:
+    """Run *command* with a probe a working floor must refuse, and check that it does (DG-584).
+
+    The probe is a ``Read`` of ``.env`` in the temp directory -- denied by the secret floor
+    built into ``drunken-hook`` since DG-577, in every project, with no settings file. Present
+    is not the same as protecting: an installed floor older than that answers silence, and
+    this is the check that tells the two apart. Nothing is read; the hook only judges the call.
+    """
+    if not command:
+        return False, "no command is configured"
+    argv = _split_hook_command(command)
+    if not argv or not argv[0]:
+        return False, "the configured command has no program to run"
+    probe_dir = tempfile.gettempdir()
+    probe = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": os.path.join(probe_dir, ".env")},
+            "cwd": probe_dir,
+        }
+    )
+    try:
+        proc = subprocess.run(  # nosec B603 - no shell, argv built above, fixed probe
+            argv,
+            input=probe,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            shell=False,
+            check=False,
+        )
+    except FileNotFoundError:
+        return (
+            False,
+            f"{argv[0]!r} was not found (not on PATH, or moved since it was recorded)",
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"did not finish within {timeout}s"
+    except OSError as exc:
+        return False, f"could not be run: {exc}"
+    if proc.returncode != 0:
+        return False, f"exited with code {proc.returncode}"
+    try:
+        decision = json.loads(proc.stdout)["hookSpecificOutput"].get(
+            "permissionDecision"
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        decision = None
+    if decision != "deny":
+        return False, (
+            "ran, but did not deny a Read of .env (an installed floor older than the "
+            "built-in secret floor, perhaps)"
+        )
+    return True, ""
 
 
 def verify_hook_command(command: str, *, timeout: float = 5.0) -> tuple[bool, str]:
@@ -2447,7 +2779,17 @@ def _run_hook(args: argparse.Namespace) -> int:
         fallback=GUILD_ROUTE_FALLBACK,
         print_settings_line=False,
     )
-    return 1 if "refused" in (session_plan.action, route_plan.action) else 0
+    # DG-584: the deny floor, user-level, so it holds in every project.
+    floor_plan = apply_floor_hook(settings_path, apply=args.apply, remove=args.remove)
+    _print_hook_plan(
+        floor_plan,
+        apply=args.apply,
+        event="PreToolUse",
+        fallback=GUILD_FLOOR_FALLBACK,
+        print_settings_line=False,
+    )
+    actions = (session_plan.action, route_plan.action, floor_plan.action)
+    return 1 if "refused" in actions else 0
 
 
 def _prompt_from_stdin() -> str:
@@ -2704,6 +3046,8 @@ def _run_extras(
         skills_target, agents_target, apply=args.apply, only=only
     )
     install_extras.print_report(extras_result)
+    if args.apply:
+        _record_guild_manifest(skills_target, agents_target)
     return (
         1
         if any(
@@ -2737,7 +3081,17 @@ def _run_update(
         agents = install_agents(agents_target, skills_target, apply=not args.dry_run)
         _print_agents(agents)
         refused = refused or any(a.status == "refused" for a in agents.agents)
+    if not args.dry_run:
+        _record_guild_manifest(skills_target, agents_target)
     return 1 if refused else 0
+
+
+def _record_guild_manifest(skills_target: Path, agents_target: Path) -> None:
+    """DG-578: checksum every installed guild file, for drunken-doctor to compare against."""
+    from . import guild_files
+
+    manifest = guild_files.record_manifest(skills_target, agents_target)
+    print(f"manifest : {manifest}")
 
 
 def _run(args: argparse.Namespace) -> int:

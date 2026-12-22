@@ -7,6 +7,46 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
+## 2.2.0 — 2026-12-22
+
+### Changed
+- The session and prompt hooks suggest a skill or an agent instead of ordering one. `AGENTS.md` and
+  the person you work for decide what is authorized.
+- A pull request is blocked by safety checks and tests only. Documentation drift, ticket ids in new
+  code, and branch and commit names print a warning and leave it mergeable.
+- Local CI is an optional early check in `/build`. A missing or failed report no longer holds a
+  pull request back.
+- The readiness list holds the five safety criteria, run before a release and after a reinstall.
+- `jira_start_task` and `jira_submit_for_review` also move the issue from the backlog to the board.
+- `drunken-install` is the only installer. The shell scripts `install_skills` and `install_agents`
+  are retired; `scripts/install/build_indexes.py` rebuilds the committed indexes.
+
+### Added
+- `drunken-install` registers the deny floor as a user-level hook, so it holds in every project on
+  the machine.
+- The floor refuses a merge or a push to `main`, `master` or `develop`, Python reading its program
+  from stdin, and an edit of an installed guild file.
+- A CI template for a project that wants the workflow's gates.
+
+### Security
+- The secret floor is built in: a project's settings cannot remove it.
+- The secret floor refuses the ordinary ways to show a secret, not only `Read`: `cat` or `grep` on a
+  `.env` file, anything that opens `~/.drunken`, a tool's sign-in file or a private key, and commands
+  such as `gh auth token` or `op read`. Use `grep -c` to see whether a key is set. Templates such as
+  `.env.example` stay readable through the shell.
+- Every shell fence now reads the `Monitor` tool and the Claude app's terminal too.
+- `docs/fences.md` says where each kind of secret belongs, 1Password first.
+- The floor reads the `PowerShell` tool and commands inside a wrapper, such as `bash -c`.
+- A quote in a comment or a heredoc no longer hides the lines after it from the floor.
+- `docs/fences.md` lists what the floor does not stop. Read it before relying on the floor.
+
+### Fixed
+- The prompt hook stays quiet on pasted text, compaction summaries and questions.
+- The clean-install check passes on Windows.
+
+**After updating:** install the new version, run `drunken-install all`, then
+`drunken-install hook --apply`. The hooks already on a machine keep their old text until then.
+
 ## 2.1.3 — 2026-12-07
 
 ### Changed
@@ -83,7 +123,7 @@ The per-prompt routing hook stops over-triggering and sends build work to the wo
   `manager` — installed as both a skill and an agent) apart from a plain skill: a role is named
   through the Agent tool with its `subagent_type`, everything else through the Skill tool
   (DG-521).
-- A Thai or English ticket hand-off ("ทำ ticket ALPHA-12 ให้หน่อย", "implement ticket ALPHA-12")
+- A Thai or English ticket hand-off (a Thai "do ticket ALPHA-12", "implement ticket ALPHA-12")
   routes to `build` and the `worker` agent; a ticket key needs a Jira-looking shape (`utf-8` is not
   one), and bare "plan" or "architecture" without a work word no longer nominates anything. A real
   request after a pasted log is still found (noise is stripped before the 400-character window).

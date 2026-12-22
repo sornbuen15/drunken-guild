@@ -63,13 +63,13 @@ description: >
     Scrub lessons and quoted evidence for secrets and credentials, personal data (names, emails,
     phone numbers, ids), home-directory and drive paths, internal hostnames and URLs, ticket keys
     or names of other projects. Scrub before the text is shown to the Boss or written to
-    `LESSONS.md`. A lesson that cannot be stated without these details stays local: report it, never
-    propose it. Never read another agent's memory or private state.
+    `LESSONS.md`. A lesson that cannot be stated without these details stays local: it is reported, not
+    proposed.
 
     Name the shape of an improvement (skill, rule or template) and cite the scrubbed evidence. The
     retro never writes a skill or rule. After the Boss approves the exact scrubbed text, a human or
-    `/build` may add it to `LESSONS.md` through a pull request and human review — never by a direct
-    commit or by the retro itself.
+    `/build` may add it to `LESSONS.md` through a pull request and human review, not by the retro itself.
+    Merging, and pushing to a protected branch, are fenced by `drunken-hook` (Agent merge).
   </the_retro>
 
   <starting_states>
@@ -93,17 +93,16 @@ description: >
     2. TRACE: map each requirement to task records, code and checks; state each source used.
     3. VERIFY: run relevant checks only when appropriate and authorized; record revision, command
        and actual output. Do not claim live-service, merge or deployment evidence without observing it.
-       When a local-CI `report.json` is available, verify its contract, `overall` value and
-       `revision.sha`; treat a report for a different branch head as stale and list every
-       `skipped`/`not_run` check separately.
+       When a local-CI `report.json` is available, check it as the build skill's `references/local-ci-handoff.md`
+       defines, and list every `skipped`/`not_run` check separately.
     4. CLASSIFY: list gaps and uncertainties separately.
     5. REPORT: write a dated report only if the project's docs define a report location or the user
-       asks for one. Never overwrite an existing report.
+       asks for one, as a new dated file beside any earlier report.
     6. PROPOSE: present follow-up tasks and risks. Halt before creating work in external systems.
     7. RETRO: read lessons sources through `project-docs`, classify guild-wide versus local, scrub
-       evidence before sharing, and propose reusable lessons for approval. The retro never writes a skill or rule.
+       evidence before sharing, and propose reusable lessons for approval.
        The Boss approves the exact scrubbed text; then a human or `/build` adds that text to
-       `LESSONS.md` in a pull request — never a direct commit, and never the retro writing it there itself.
+       `LESSONS.md` in a pull request.
   </action_sequence>
 
   <constraints>
