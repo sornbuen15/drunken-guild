@@ -1014,9 +1014,9 @@ def test_a_missing_python_interpreter_fails_closed(tmp_path: Path, monkeypatch) 
 
 
 def _hook_path(repo: Path) -> Path:
-    from core import doctor
+    from core import doctor_git_hooks
 
-    hooks_dir_path = doctor.hooks_dir(repo)
+    hooks_dir_path = doctor_git_hooks.hooks_dir(repo)
     assert hooks_dir_path is not None
     return hooks_dir_path / "pre-push"
 
