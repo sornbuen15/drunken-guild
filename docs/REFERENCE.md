@@ -918,7 +918,7 @@ closed is a number that rises steadily while the thing you asked for is still mi
    manager, worker and reviewer for a CSS tweak is overkill.
 5. **Retry loops.** Autonomous agents can enter retry cycles. `/isolate` carries an anti-loop
    mandate — stop after two identical failures — but monitor long runs and intervene.
-6. **Not on PyPI.** Nothing has been released yet. Install from a checkout.
+6. **Not on PyPI.** Install from a release tag.
 
 ---
 
