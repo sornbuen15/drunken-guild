@@ -870,7 +870,7 @@ def _git_discards_work(subcommand: str, args: list[str]) -> bool:
         refspecs = _after_options(args, _PUSH_OPTIONS_WITH_VALUE)[1:]
         return (
             _long_option(args, "--force")
-            or any(arg.startswith("--force-") for arg in args)
+            or any(arg.startswith("--force-w") for arg in args)
             or _short_option(args, "f")
             or any(spec.startswith("+") for spec in refspecs)
         )
