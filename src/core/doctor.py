@@ -846,7 +846,7 @@ def extras_skill_names(root: Path) -> set[str]:
 def external_skill_names(root: Path) -> set[str]:
     """Names declared third-party in ``skills/.external``.
 
-    Same file ``install_skills.sh`` reads: a name listed there is a deliberate
+    Same file ``drunken-install`` reads: a name listed there is a deliberate
     statement that this repository did not author it, so it is not reported as
     an unexplained extra either.
     """
@@ -867,7 +867,7 @@ def external_skill_names(root: Path) -> set[str]:
     return names
 
 
-#: Relative to the repository root. The single list both installers and this
+#: Relative to the repository root. The single list ``drunken-install`` and this
 #: module read, so "retired" means one thing everywhere (DG-359 review
 #: finding #1).
 RETIRED_SKILLS_FILE: Final = "scripts/install/retired_skills.txt"
@@ -966,7 +966,7 @@ def _check_ai_layer(report: Report, root: Optional[Path] = None) -> None:
 
     ``ok`` used to mean only "ours are present and correct" — the question this
     answered was always "are ours all there", never "is anything else there
-    too". `install_skills.sh` was run after the 2.0.0 re-scope and left 34
+    too". An install was run after the 2.0.0 re-scope and left 34
     retired skill directories installed beside the 11 this repository ships;
     this check reported "all 11 skills match the source" in the same run,
     because nothing it compared ever looked past the 11 it already knew about
@@ -1052,8 +1052,7 @@ def _check_ai_layer(report: Report, root: Optional[Path] = None) -> None:
         report.add(
             f"ai_layer.{name}",
             "warn",
-            "; ".join(parts)
-            + ". Run scripts/install/install_skills.sh — an install is the "
+            "; ".join(parts) + ". Run `drunken-install skills` — an install is the "
             "operator's to run, and pruning is opt-in and list-only by "
             "default (--prune to list, --prune --prune-apply to remove only "
             "the retired ones). An unrecognised name is never pruned "

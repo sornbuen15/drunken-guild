@@ -303,36 +303,6 @@ class TestTheCommand:
         assert "refused" in capsys.readouterr().out
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash to run the script")
-class TestSameResultAsTheScript:
-    """Differential: the old script and this command leave the same tree from the same source."""
-
-    def test_the_tree_equals_install_skills_sh(self, tmp_path):
-        copy = tmp_path / "repo"
-        shutil.copytree(REPO / "skills", copy / "skills")
-        shutil.copytree(REPO / "scripts" / "install", copy / "scripts" / "install")
-        home = tmp_path / "home"
-        home.mkdir()
-        env = {**os.environ, "HOME": str(home)}
-        done = subprocess.run(
-            ["bash", str(copy / "scripts" / "install" / "install_skills.sh")],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode != 0:
-            pytest.skip(
-                f"the script cannot run in this environment: {done.stderr[-200:]}"
-            )
-        scripted = tree(home / ".claude" / "skills")
-
-        ours_target = tmp_path / "ours"
-        install.install_skills(ours_target, source=copy / "skills")
-
-        assert tree(ours_target) == scripted
-
-
 class TestALinkPlantedAfterThePlanIsNotFollowed:
     """Review of #186 (BLOCK): only the plan checked for a link, so one planted between the plan and
     the write was followed, and the shipped files landed in the folder it pointed at."""
