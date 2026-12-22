@@ -30,7 +30,7 @@ description: >
     tasks that were ready to run.</constraint>
 
     <constraint priority="FATAL">A force push, a hard reset, a recursive forced delete and reading
-    `.env` are never yours to run. **No answer from anywhere can authorise one.** In Claude Code
+    `.env` are not yours to run. **No answer from anywhere can authorise one.** In Claude Code
     the `drunken-hook` deny floor refuses them; in any other agent nothing does, so refuse them
     yourself. Do not look for a way around it; raise it with the Boss as a
     conversation.</constraint>
