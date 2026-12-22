@@ -593,7 +593,7 @@ def _inner_line(words: list[str], operand: str | None = None) -> str | None:
 #: read the lists and never change them.
 @functools.lru_cache(maxsize=16)
 def _scan_variant(
-    command: str, powershell: bool
+    command: str, powershell: bool, max_steps: int
 ) -> tuple[list[tuple[str, str, list[str]]], list[str], bool]:
     """``(operator, segment, words)`` for every command *command* runs, the
     ones inside a wrapper included, heredoc text left out -- and, side by
@@ -605,7 +605,7 @@ def _scan_variant(
     that is :func:`_segments`/:func:`inner_lines`'s own job, so this is the
     one place the raw and the decoded text run the *same* walk.
 
-    The third value is whether :data:`_MAX_UNWRAP` ran out before every
+    The third value is whether *max_steps* ran out before every
     wrapped command still waiting to be examined was: a command nested
     behind enough wrapper layers to hit that ceiling has not actually been
     read in full, and :func:`unwrap_budget_exceeded` is how a caller finds
@@ -616,7 +616,7 @@ def _scan_variant(
     found: list[tuple[str, str, list[str]]] = []
     lines: list[str] = []
     steps = 0
-    while pending and steps < _MAX_UNWRAP:
+    while pending and steps < max_steps:
         steps += 1
         line = pending.pop()
         lines.append(line)
@@ -664,7 +664,9 @@ def _segments(
     decoded one (see :func:`_variants`)."""
     found: list[tuple[str, str, list[str]]] = []
     for variant in _variants(command, powershell):
-        variant_found, _lines, _exhausted = _scan_variant(variant, powershell)
+        variant_found, _lines, _exhausted = _scan_variant(
+            variant, powershell, _MAX_UNWRAP
+        )
         found.extend(variant_found)
     return found
 
@@ -679,7 +681,7 @@ def unwrap_budget_exceeded(command: str, powershell: bool = False) -> bool:
     _bypasses_hook_floor` denies outright when this is true, rather than
     trusting whatever the partial read those two found."""
     return any(
-        _scan_variant(variant, powershell)[2]
+        _scan_variant(variant, powershell, _MAX_UNWRAP)[2]
         for variant in _variants(command, powershell)
     )
 
@@ -734,7 +736,9 @@ def inner_lines(command: str, powershell: bool = False) -> list[str]:
     """
     lines: list[str] = []
     for variant in _variants(command, powershell):
-        _found, variant_lines, _exhausted = _scan_variant(variant, powershell)
+        _found, variant_lines, _exhausted = _scan_variant(
+            variant, powershell, _MAX_UNWRAP
+        )
         lines.extend(variant_lines)
     return lines
 
