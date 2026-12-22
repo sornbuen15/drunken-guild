@@ -26,16 +26,17 @@ from typing import Any, Iterator
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from core import hook, routing  # noqa: E402
+from core import hook, hook_bypass, routing  # noqa: E402
 from core import permission_rules as pr  # noqa: E402
 
 REASONS = {
     hook.DENIED_BY_FLOOR: "secret_floor",
     hook.DENIED_BY_RULE: "settings_deny",
     hook.UNREADABLE: "unreadable",
-    hook.HOOK_FLOOR_BYPASS: "hook_bypass",
+    hook_bypass.HOOK_FLOOR_BYPASS: "hook_bypass",
     hook.GUILD_FILE: "guild_file",
     hook.AGENT_MERGE: "agent_merge",
+    hook.DESTRUCTIVE: "destroying_work",
     hook.STDIN_INTERPRETER: "stdin_interpreter",
 }
 

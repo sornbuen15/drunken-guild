@@ -29,9 +29,10 @@ description: >
     wake-up. Waiting for the Boss to be free is not a failure, but it must not cost the other
     tasks that were ready to run.</constraint>
 
-    <constraint priority="FATAL">A force push, a hard reset, a recursive delete and reading `.env`
-    are refused by `.claude/settings.json` and by the `drunken-hook` deny floor. **No answer from
-    anywhere can authorise one.** Do not look for a way around it; raise it with the Boss as a
+    <constraint priority="FATAL">A force push, a hard reset, a recursive forced delete and reading
+    `.env` are not yours to run. **No answer from anywhere can authorise one.** In Claude Code
+    the `drunken-hook` deny floor refuses them; in any other agent nothing does, so refuse them
+    yourself. Do not look for a way around it; raise it with the Boss as a
     conversation.</constraint>
 
     <constraint priority="HIGH">Requires no MCP server. Notifications need a Discord webhook

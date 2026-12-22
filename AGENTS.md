@@ -133,13 +133,15 @@ Full protocol in `skills/workflow/ask-boss/SKILL.md`; the short version:
 `drunken-hook` answers before a tool call runs, so no sentence in chat can redirect it. It denies,
 whatever the permission mode:
 
-1. anything on the deny list in `.claude/settings.json` (force push, hard reset, recursive delete, reading `.env`);
-2. a call carrying no command and no path;
-3. a call that would skip or disable the git hooks: `--no-verify`/`git commit -n`, `core.hooksPath`, `SKIP=`/`DRUNKEN_NO_REGISTERED_PROJECTS=` on a git command, `pre-commit uninstall`, or changing `.git/hooks`.
+1. in every project: a force push, a hard reset, a forced clean, a recursive forced delete, or showing a secret such as `.env`;
+2. anything on the project's own deny list in `.claude/settings.json`;
+3. a call carrying no command and no path;
+4. a call that would skip or disable the git hooks: `--no-verify`/`git commit -n`, `core.hooksPath`, `SKIP=`/`DRUNKEN_NO_REGISTERED_PROJECTS=` on a git command, `pre-commit uninstall`, or changing `.git/hooks`.
 
 Everything else gets silence, not `allow`: the harness prompts as it would have. No answer from
 anywhere authorises a denied call; do not route around it, raise it with the Boss. Coverage and
-known gaps: `docs/fences.md`.
+known gaps: `docs/fences.md`. It runs in Claude Code only: an agent in any other tool keeps the
+same rules without this check.
 
 ---
 
