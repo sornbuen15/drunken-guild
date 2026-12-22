@@ -48,13 +48,15 @@ def make_agent(root: Path, name: str, description: str) -> None:
 
 @pytest.fixture
 def stub_resolve(monkeypatch):
-    """Deterministic resolution: the bare command, resolved=True.
+    """Deterministic resolution: each hook's own bare command, resolved=True.
 
     Used by every ``TestHook`` case that is not itself testing resolution,
     so none of them depend on whether this machine happens to have a real
     ``drunken-install`` next to the interpreter running the suite.
     """
-    monkeypatch.setattr(hook_registration, "resolve_command", lambda spec: (BARE, True))
+    monkeypatch.setattr(
+        hook_registration, "resolve_command", lambda spec: (spec.fallback, True)
+    )
 
 
 class TestContext:
@@ -513,6 +515,9 @@ class TestHook:
         assert code == 0
         out = capsys.readouterr().out
         assert "already" in out.lower() or "present" in out.lower()
+        for spec in hook_registration.ALL_HOOKS:
+            found = hook_registration.plan(spec, settings_path)
+            assert (found.action, found.command) == ("already-present", spec.fallback)
 
 
 class TestIsGuildCommand:
