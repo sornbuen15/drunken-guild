@@ -442,12 +442,12 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
         with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
             doctor_git_hooks.declared_hook_types(text)
 
-    def test_mismatched_quotes_around_the_key_are_not_the_declaration(self):
-        """`'default_install_hook_types"` is not a valid YAML plain or
-        quoted key at all — the opening and closing quote characters must
-        match — so this must not be read as a match either."""
+    def test_mismatched_quotes_around_the_key_fail_loud(self):
+        """A broken quote may be a declaration with a typing mistake, so it is
+        reported, never read as "nothing declared"."""
         text = "'default_install_hook_types\": [pre-commit]\nrepos: []\n"
-        assert doctor_git_hooks.declared_hook_types(text) == ["pre-commit"]
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_a_multiline_double_quoted_scalar_folding_onto_column_zero_fails_loud(
         self,
@@ -483,14 +483,12 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
         with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
             doctor_git_hooks.declared_hook_types(text)
 
-    def test_a_closed_quoted_value_on_one_line_does_not_trigger_the_ambiguity_guard(
-        self,
-    ):
-        """The ambiguity guard above is about a quote left *open* across a
-        line boundary — an ordinary quoted value, fully closed on the same
-        line, must still parse normally."""
+    def test_the_key_named_inside_another_value_fails_loud(self):
+        """Telling a mention from a declaration takes a real YAML parser, so
+        this reader reports every mention outside a comment."""
         text = 'description: "default_install_hook_types: not this"\nrepos: []\n'
-        assert doctor_git_hooks.declared_hook_types(text) == ["pre-commit"]
+        with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+            doctor_git_hooks.declared_hook_types(text)
 
     def test_windows_line_endings_with_a_quoted_key_now_fails_loud(self):
         text = '"default_install_hook_types": [pre-commit, commit-msg]\r\nrepos: []\r\n'
@@ -1830,3 +1828,16 @@ class TestDeclaredHookTypesFuzzedAgainstYamlSafeLoad:
             f"or narrower list than yaml.safe_load instead of refusing. "
             f"First few: {mismatches[:5]!r}"
         )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "{default_install_hook_types: [commit-msg], repos: []}\n",
+        "? default_install_hook_types\n: [commit-msg]\nrepos: []\n",
+    ],
+)
+def test_a_declaration_in_another_yaml_form_is_never_read_as_absent(config):
+    assert yaml.safe_load(config)["default_install_hook_types"] == ["commit-msg"]
+    with pytest.raises(doctor_git_hooks.UnparseableHookTypesError):
+        doctor_git_hooks.declared_hook_types(config)

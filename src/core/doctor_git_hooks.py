@@ -68,14 +68,7 @@ _UNREADABLE = (
     "lines, each a bare or simply quoted hook type name."
 )
 
-#: One line declaring the key: optional leading whitespace (an indented or
-#: nested occurrence, never the real top-level declaration), an optional
-#: matching quote around the key (a quoted key, also not accepted), then
-#: the colon and whatever follows it on the same line.
-_KEY_LINE: Final = re.compile(
-    r"^(?P<indent>\s*)(?P<quote>['\"]?)default_install_hook_types(?P=quote)"
-    r"(?P<space>\s*):(?P<tail>.*)$"
-)
+_KEY: Final = "default_install_hook_types"
 
 #: A ``key: "value`` that opens a quote and never closes it on this line —
 #: the one shape that would make the *next* line the fold of a different
@@ -111,25 +104,21 @@ def _hook_type(item: str) -> str:
 
 
 def _find_hook_types_declaration(lines: list[str]) -> Optional[tuple[int, str]]:
-    """The one line declaring the key at column 0, unquoted, unspaced --
-    as ``(index, text after the colon)`` -- or ``None`` if the key is
-    genuinely absent. Raises :class:`UnparseableHookTypesError` for any
-    other mention: indented, quoted, spaced, duplicated, or the fold of a
-    different key's still-open multi-line quoted scalar.
+    """The line that declares the key, as ``(index, text after the colon)``,
+    or ``None`` when no line outside a comment names it. Any other mention
+    (indented, quoted, spaced, repeated, inside another value) raises
+    :class:`UnparseableHookTypesError`: it could be a declaration.
     """
     found: Optional[tuple[int, str]] = None
+    previous = ""
     for index, raw_line in enumerate(lines):
         line = _strip_comment(raw_line)
-        match = _KEY_LINE.match(line)
-        if match is None:
-            continue
-        previous = _strip_comment(lines[index - 1]) if index > 0 else ""
-        if _OPEN_SCALAR.match(previous):
-            raise UnparseableHookTypesError(_UNREADABLE)
-        indent, quote, space, tail = match.group("indent", "quote", "space", "tail")
-        if indent or quote or space or found is not None:
-            raise UnparseableHookTypesError(_UNREADABLE)
-        found = (index, tail.strip())
+        if _KEY in line:
+            plain = line.startswith(f"{_KEY}:") and not _OPEN_SCALAR.match(previous)
+            if found is not None or not plain:
+                raise UnparseableHookTypesError(_UNREADABLE)
+            found = (index, line[len(_KEY) + 1 :].strip())
+        previous = line
     return found
 
 
