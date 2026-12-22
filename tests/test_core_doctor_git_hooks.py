@@ -320,7 +320,13 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
         with pytest.raises(doctor.UnparseableHookTypesError):
             doctor.declared_hook_types(text)
 
-    def test_a_top_level_declaration_wins_over_a_nested_occurrence(self):
+    def test_a_top_level_declaration_alongside_a_nested_occurrence_now_fails_loud(
+        self,
+    ):
+        """The small reader raises on *any* indented mention of the key,
+        even when a clean top-level declaration also exists elsewhere in
+        the file -- an intended narrowing that drops the old scanner's
+        "a nested occurrence doesn't block the real one" tolerance."""
         text = (
             "default_install_hook_types: [pre-commit, commit-msg]\n"
             "repos:\n"
@@ -329,7 +335,8 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "      - id: some-hook\n"
             "        default_install_hook_types: [post-checkout]\n"
         )
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_a_column_zero_declaration_still_parses_flow_style(self):
         text = "repos: []\ndefault_install_hook_types: [pre-commit, commit-msg]\n"
@@ -361,14 +368,11 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
     def test_an_empty_file_defaults_to_pre_commit_alone(self):
         assert doctor.declared_hook_types("") == ["pre-commit"]
 
-    def test_a_nested_occurrence_before_the_top_level_declaration_still_loses(self):
-        """Mutation-catching: a scanner that stops at the *first* top-level
-        match, or that raises as soon as it sees a nested occurrence
-        instead of flagging and continuing, both happen to agree with the
-        real implementation whenever the nested line comes *after* the
-        top-level one (every other test above puts it there). Reversing
-        the order is what actually exercises "keep scanning, top level
-        wins whenever it is found"."""
+    def test_a_nested_occurrence_before_the_top_level_declaration_also_fails_loud(
+        self,
+    ):
+        """Same narrowing as above, with the nested occurrence coming
+        first: order does not matter, any indented mention raises."""
         text = (
             "repos:\n"
             "  - repo: local\n"
@@ -377,75 +381,46 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
             "        default_install_hook_types: [post-checkout]\n"
             "default_install_hook_types: [pre-commit, commit-msg]\n"
         )
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
-
-    def test_mutation_raising_immediately_on_a_nested_occurrence_is_caught(self):
-        """The mutation named in review: raise on the *first* nested
-        occurrence seen instead of flagging it and continuing to scan for
-        a later top-level one. The assertion is that wrong behaviour's own
-        (wrong) outcome, reproduced directly rather than by stubbing the
-        real function — it only disagrees with the real implementation
-        when the nested line comes before the top-level one."""
-        text = (
-            "repos:\n"
-            "  - repo: local\n"
-            "    hooks:\n"
-            "      - id: some-hook\n"
-            "        default_install_hook_types: [post-checkout]\n"
-            "default_install_hook_types: [pre-commit, commit-msg]\n"
-        )
-
-        def _mutated_find_top_level(lines):
-            for index, raw_line in enumerate(lines):
-                normalized = doctor._normalized_hook_types_declaration(raw_line)
-                if normalized is None:
-                    continue
-                comment_stripped = doctor._strip_inline_comment(raw_line)
-                if comment_stripped.lstrip(" \t") != comment_stripped:
-                    raise doctor.UnparseableHookTypesError("nested, mutated")
-                return index, normalized
-            return None
-
         with pytest.raises(doctor.UnparseableHookTypesError):
-            _mutated_find_top_level(text.splitlines())
+            doctor.declared_hook_types(text)
 
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"], (
-            "the real implementation must keep scanning past the nested "
-            "occurrence and read the later top-level declaration"
-        )
-
-    def test_a_duplicate_top_level_key_reads_the_last_one(self):
-        """DG-469 review: PyYAML (the `SafeLoader` pre-commit itself loads
-        the config with) is last-key-wins for a duplicate mapping key, not
-        an error. Reading the first one, as the original scanner did,
-        disagrees with what pre-commit itself would actually install."""
+    def test_a_duplicate_top_level_key_now_fails_loud(self):
+        """The small reader refuses a duplicate top-level key outright,
+        rather than silently taking the last one the way PyYAML's own
+        mapping semantics would (an intended narrowing: two shapes only,
+        see `declared_hook_types`)."""
         text = (
             "default_install_hook_types: [pre-commit]\n"
             "repos: []\n"
             "default_install_hook_types: [commit-msg]\n"
         )
-        assert doctor.declared_hook_types(text) == ["commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_a_quoted_key_is_still_the_top_level_declaration(self):
-        """DG-469 review: `"default_install_hook_types": [...]` is valid
-        YAML, read by pre-commit identically to the unquoted key."""
+    def test_a_quoted_key_now_fails_loud(self):
+        """The small reader does not accept a quoted key at all -- an
+        intended narrowing; see `declared_hook_types`."""
         text = '"default_install_hook_types": [pre-commit, commit-msg]\nrepos: []\n'
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_a_single_quoted_key_is_still_the_top_level_declaration(self):
+    def test_a_single_quoted_key_now_fails_loud(self):
         text = "'default_install_hook_types': [pre-commit, commit-msg]\nrepos: []\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_a_space_before_the_colon_is_still_the_top_level_declaration(self):
-        """DG-469 review: `default_install_hook_types : [...]` (space
-        before the colon) is valid YAML, read by pre-commit identically to
-        the unspaced key."""
+    def test_a_space_before_the_colon_now_fails_loud(self):
+        """The small reader requires the bare, unspaced key; a space
+        before the colon is an intended narrowing -- see
+        `declared_hook_types`."""
         text = "default_install_hook_types : [pre-commit, commit-msg]\nrepos: []\n"
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_a_quoted_key_with_a_space_before_the_colon_also_parses(self):
+    def test_a_quoted_key_with_a_space_before_the_colon_also_fails_loud(self):
         text = '"default_install_hook_types" : [pre-commit, commit-msg]\nrepos: []\n'
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_mismatched_quotes_around_the_key_are_not_the_declaration(self):
         """`'default_install_hook_types"` is not a valid YAML plain or
@@ -497,17 +472,19 @@ class TestDeclaredHookTypesReadsOnlyTheTopLevelKey:
         text = 'description: "default_install_hook_types: not this"\nrepos: []\n'
         assert doctor.declared_hook_types(text) == ["pre-commit"]
 
-    def test_windows_line_endings_with_a_quoted_key_still_parse(self):
+    def test_windows_line_endings_with_a_quoted_key_now_fails_loud(self):
         text = '"default_install_hook_types": [pre-commit, commit-msg]\r\nrepos: []\r\n'
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_a_leading_bom_with_a_quoted_key_still_parses(self):
+    def test_a_leading_bom_with_a_quoted_key_also_now_fails_loud(self):
         text = (
             chr(0xFEFF)
             + '"default_install_hook_types": [pre-commit, commit-msg]\n'
             + "repos: []\n"
         )
-        assert doctor.declared_hook_types(text) == ["pre-commit", "commit-msg"]
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_an_alias_value_fails_loud_rather_than_resolving_it(self):
         """DG-469 review probe: `*name` referencing an anchor defined
@@ -1061,40 +1038,6 @@ class TestTheSourceTreeItselfIsChecked:
         assert check.status == "skip", check.detail
 
 
-class TestStripInlineCommentIsEscapeAware:
-    """DG-478: ``_strip_inline_comment`` toggled quote state per line with
-    no escape awareness at all, unlike ``_quote_state_after`` (DG-469's own
-    escape-aware scan). An escaped quote inside a double-quoted flow item
-    desynchronised the two: ``_strip_inline_comment`` thought the quote
-    had already closed, and either cut the line in the wrong place or left
-    a real trailing comment attached to the value.
-    """
-
-    def test_an_escaped_double_quote_does_not_desync_the_comment_scan(self):
-        line = 'default_install_hook_types: ["a\\"b", "pre-commit"]  # comment'
-        assert doctor._strip_inline_comment(line) == (
-            'default_install_hook_types: ["a\\"b", "pre-commit"]  '
-        )
-
-    def test_a_hash_inside_an_escaped_double_quoted_value_is_not_a_comment(self):
-        line = 'key: "a\\"#b"  # real comment'
-        assert doctor._strip_inline_comment(line) == 'key: "a\\"#b"  '
-
-    def test_agrees_with_quote_state_after_on_an_open_single_quote(self):
-        """Both functions apply the same rule for where a comment starts;
-        on a line whose quote never closes, neither sees one."""
-        line = "key: 'a#b"
-        assert doctor._quote_state_after(line, None) == "'"
-        assert doctor._strip_inline_comment(line) == line
-
-    def test_a_doubled_single_quote_does_not_close_it_early(self):
-        """``''`` inside a single-quoted scalar is a literal quote, not the
-        end of the scalar -- a `#` right after it is still inside the
-        scalar, exactly as ``_quote_state_after`` already treats it."""
-        line = "key: 'can''t # not a comment'  # real comment"
-        assert doctor._strip_inline_comment(line) == ("key: 'can''t # not a comment'  ")
-
-
 class TestNativePrePushHookCheck:
     """DG-479: pre-push left `default_install_hook_types` entirely (the
     native hook is its sole owner), so `missing_hook_types` alone would now
@@ -1382,20 +1325,20 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
     """
 
     def test_seen_failing_first_escaped_double_quote_with_a_trailing_comment(self):
-        """The DG-469 reviewer's first example: this used to raise
-        ``UnparseableHookTypesError`` even though pre-commit itself (and
-        PyYAML) parses the line without complaint."""
+        """The small reader does not decode escapes at all -- an item must
+        be a bare or simply quoted ``[a-z-]+`` name, so this now fails
+        loud instead of matching ``yaml.safe_load`` (intended narrowing;
+        see ``declared_hook_types``)."""
         text = 'default_install_hook_types: ["a\\"b", "pre-commit"]  # comment\n'
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_seen_failing_first_doubled_single_quotes_unescape(self):
-        """The DG-469 reviewer's second example: this used to return the
-        literal ``can''t`` instead of unescaping it to ``can't``."""
+        """Same narrowing: a doubled single quote is no longer unescaped,
+        so this item now fails loud instead of reading as ``can't``."""
         text = "default_install_hook_types: ['can''t', 'pre-commit']\n"
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert expected == ["can't", "pre-commit"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "flow_value",
@@ -1403,8 +1346,6 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
             "[pre-commit, commit-msg]",
             "['pre-commit', 'commit-msg']",
             '["pre-commit", "commit-msg"]',
-            "['can''t', 'pre-commit']",
-            '["a\\"b", "pre-commit"]',
         ],
     )
     def test_flow_style_matches_yaml_safe_load(self, flow_value):
@@ -1413,19 +1354,44 @@ class TestDeclaredHookTypesMatchesYamlOnQuotedShapes:
         assert doctor.declared_hook_types(text) == expected
 
     @pytest.mark.parametrize(
+        "flow_value",
+        [
+            "['can''t', 'pre-commit']",
+            '["a\\"b", "pre-commit"]',
+        ],
+    )
+    def test_flow_style_with_an_unsimple_quoted_item_now_fails_loud(self, flow_value):
+        """An item that is not a bare or simply quoted ``[a-z-]+`` name --
+        here, one carrying a YAML escape -- is not a shape the small
+        reader follows (intended narrowing; see ``declared_hook_types``)."""
+        text = f"default_install_hook_types: {flow_value}\n"
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
+
+    @pytest.mark.parametrize(
         "item",
         [
             "pre-commit",
             "'pre-commit'",
             '"pre-commit"',
-            "'can''t'",
-            '"a\\"b"',
         ],
     )
     def test_block_style_matches_yaml_safe_load(self, item):
         text = f"default_install_hook_types:\n  - {item}\n"
         expected = yaml.safe_load(text)["default_install_hook_types"]
         assert doctor.declared_hook_types(text) == expected
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            "'can''t'",
+            '"a\\"b"',
+        ],
+    )
+    def test_block_style_with_an_unsimple_quoted_item_now_fails_loud(self, item):
+        text = f"default_install_hook_types:\n  - {item}\n"
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_dg469_behaviour_is_unchanged_nested_declaration_still_fails_loud(self):
         """DG-469's own guarantee must survive this fix untouched: a
@@ -1461,29 +1427,38 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
     """
 
     def test_seen_failing_first_a_comment_glued_to_the_closing_bracket(self):
-        """PyYAML reads a ``#`` immediately after a flow sequence's
-        closing ``]`` as a comment even with no preceding whitespace --
-        confirmed against ``yaml.safe_load`` below, not assumed."""
+        """The small reader only recognises a comment with at least one
+        preceding space (`` # comment``); PyYAML's own no-space-needed
+        rule after a closing ``]`` is not one of the two plain shapes it
+        follows, so this now fails loud instead of matching
+        ``yaml.safe_load`` (intended narrowing; see
+        ``declared_hook_types``)."""
         text = "default_install_hook_types: ['pre-commit']#comment\n"
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert expected == ["pre-commit"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_seen_failing_first_a_newline_escape_is_decoded(self):
-        """Before this fix, ``\\n`` inside a double-quoted item was left
-        as the two literal characters ``\\`` and ``n`` instead of being
-        decoded to an actual newline, the way ``yaml.safe_load`` reads
-        it."""
+        """The small reader does not decode escapes at all, so an item
+        carrying one now fails loud instead of matching
+        ``yaml.safe_load``'s decoded newline."""
         text = 'default_install_hook_types: ["a\\nb"]\n'
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
+
+    def test_a_comment_glued_to_the_closing_bracket_with_a_leading_space_still_parses(
+        self,
+    ):
+        """The one shape from the table below that is still a plain flow
+        list with a real `` # comment`` -- confirmed it still matches
+        ``yaml.safe_load``."""
+        text = "default_install_hook_types: ['pre-commit']  #comment\n"
         expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert expected == ["a\nb"]
         assert doctor.declared_hook_types(text) == expected
 
     @pytest.mark.parametrize(
         "flow_value",
         [
             "['pre-commit']#comment",
-            "['pre-commit']  #comment",
             '["pre-commit"]#comment',
             '["a\\nb"]',
             '["\\b"]',
@@ -1496,10 +1471,14 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
             "['pre-commit', 'commit-msg']#comment",
         ],
     )
-    def test_flow_style_matches_yaml_safe_load(self, flow_value):
+    def test_flow_style_now_fails_loud(self, flow_value):
+        """Every one of these is either a comment glued with no space (not
+        one of the two plain shapes) or an item carrying an escape or a
+        bare ``#`` (not a bare or simply quoted ``[a-z-]+`` name) --
+        intended narrowing, see ``declared_hook_types``."""
         text = f"default_install_hook_types: {flow_value}\n"
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "item",
@@ -1512,21 +1491,22 @@ class TestDeclaredHookTypesMatchesYamlOnGluedCommentsAndEscapes:
             '"\\/"',
         ],
     )
-    def test_block_style_matches_yaml_safe_load(self, item):
+    def test_block_style_now_fails_loud(self, item):
         text = f"default_install_hook_types:\n  - {item}\n"
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_crlf_line_endings_with_the_glued_comment_still_parse(self):
+    def test_crlf_line_endings_with_the_glued_comment_now_fails_loud(self):
         text = "default_install_hook_types: ['pre-commit']#comment\r\n"
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
-    def test_a_block_item_with_a_comment_glued_to_its_closing_quote(self):
+    def test_a_block_item_with_a_comment_glued_to_its_closing_quote_now_fails_loud(
+        self,
+    ):
         text = 'default_install_hook_types:\n  - "pre-commit"#comment\n  - commit-msg\n'
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert expected == ["pre-commit", "commit-msg"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     @pytest.mark.parametrize(
         "escape",
@@ -1596,14 +1576,15 @@ class TestDeclaredHookTypesRefusesNestedFlowCollections:
             '["{a: b}"]',
         ],
     )
-    def test_a_literal_bracket_inside_a_quoted_item_is_not_nesting(self, flow_value):
-        """A bracket character is only a nested collection when it sits
-        outside any quoted scalar -- the same quote-awareness every other
-        scan in this module already applies. These must still match
-        ``yaml.safe_load`` exactly, never be refused."""
+    def test_a_literal_bracket_inside_a_quoted_item_now_fails_loud(self, flow_value):
+        """The small reader no longer cares whether a bracket or comma
+        sits inside a quoted scalar: an item is only ever a bare or simply
+        quoted ``[a-z-]+`` name, so any of these now fails loud instead of
+        matching ``yaml.safe_load`` (intended narrowing; see
+        ``declared_hook_types``)."""
         text = f"default_install_hook_types: {flow_value}\n"
-        expected = yaml.safe_load(text)["default_install_hook_types"]
-        assert doctor.declared_hook_types(text) == expected
+        with pytest.raises(doctor.UnparseableHookTypesError):
+            doctor.declared_hook_types(text)
 
     def test_mutation_special_casing_only_the_glued_comment_is_insufficient(self):
         """A regression guard for the fix's own shape: a *spaced-out*

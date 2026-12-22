@@ -22,7 +22,6 @@ import json
 import os
 import re
 import shutil
-import string
 import subprocess  # nosec B404 - git, invoked with a fixed argument list
 import sys
 from dataclasses import asdict, dataclass, field
@@ -2407,54 +2406,6 @@ _OPERATOR_INVENTORY_GUARD_MARKER: Final = "check_operator_inventory"
 #: default, not this project's invention.
 _DEFAULT_HOOK_TYPES_WHEN_UNDECLARED: Final = ("pre-commit",)
 
-#: `default_install_hook_types: [pre-commit, commit-msg]` — flow-style YAML,
-#: the shape this repository's own config currently uses. Matched only
-#: against a line already stripped of any inline comment, so a trailing
-#: ``# why`` never reaches here as part of the list text. Only the opening
-#: `[` is matched here — the closing bracket and the list's own content
-#: are found by :func:`_scan_flow_list_body`'s quote-and-bracket-aware
-#: scan, not by a second `.*` that cannot tell a nested flow collection
-#: from one more plain character (DG-483 follow-up review).
-_HOOK_TYPES_FLOW_OPEN: Final = re.compile(r"^default_install_hook_types:\s*\[")
-
-#: `default_install_hook_types:` with nothing after the colon — block style,
-#: where each type follows on its own `- type` line.
-_HOOK_TYPES_BLOCK_KEY: Final = re.compile(r"^default_install_hook_types:\s*$")
-
-#: The key itself, for recognising a present-but-unrecognised value (an
-#: anchor, an unterminated flow list) apart from the key being absent
-#: entirely — the two must never collapse into the same "use the default"
-#: outcome. See :func:`declared_hook_types`.
-_HOOK_TYPES_KEY_PREFIX: Final = "default_install_hook_types:"
-
-#: The key as YAML itself would recognise it, quoted or not, with any
-#: amount of space before the colon — `"default_install_hook_types": [...]`
-#: and `default_install_hook_types : [...]` are both valid YAML read by
-#: pre-commit exactly the same as the bare, unspaced form. Matching only
-#: the unquoted, unspaced literal would silently read either one as the
-#: key being absent (DG-469 review). The backreference requires the same
-#: quote character (or none) on both sides, so `'key"` is correctly not a
-#: match.
-_HOOK_TYPES_KEY_RE: Final = re.compile(
-    r"^(?P<quote>['\"]?)default_install_hook_types(?P=quote)\s*:"
-)
-
-
-class UnparseableHookTypesError(ValidationError):
-    """``default_install_hook_types`` is present but not in a shape this
-    hand-rolled reader recognises (a YAML anchor, an unterminated
-    multi-line flow list, or any other scalar).
-
-    Deliberately **not** read the same as the key being absent: a config
-    that runs the operator-inventory guard and declares hook types in a
-    shape this reader cannot follow must fail loud and name that it could
-    not read the declaration, not quietly narrow scope to pre-commit's
-    bare default and risk reporting a declared ``commit-msg`` or
-    ``pre-push`` hook as never checked at all.
-    """
-
-    code = "unparseable_hook_types"
-
 
 def runs_operator_inventory_guard(config_text: str) -> bool:
     """Whether *config_text* (a `.pre-commit-config.yaml`'s contents) runs
@@ -2467,550 +2418,135 @@ def runs_operator_inventory_guard(config_text: str) -> bool:
     return _OPERATOR_INVENTORY_GUARD_MARKER in config_text
 
 
-def _advance_past_single_quote(line: str, index: int) -> tuple[int, Optional[str]]:
-    """One step of the scan while inside a single-quoted scalar: `''` is a
-    literal single quote and does not close it, any other `'` does.
-    Returns the next index to scan and the quote state after this step.
+class UnparseableHookTypesError(ValidationError):
+    """`default_install_hook_types` is present but not in one of the two
+    plain shapes this reader follows.
+
+    Deliberately **not** read the same as the key being absent: a config
+    that runs the operator-inventory guard and declares hook types in a
+    shape this reader cannot follow must fail loud and name that it could
+    not read the declaration, not quietly narrow scope to pre-commit's
+    bare default and risk reporting a declared ``commit-msg`` or
+    ``pre-push`` hook as never checked at all.
     """
-    if line[index] == "'":
-        if index + 1 < len(line) and line[index + 1] == "'":
-            return index + 2, "'"
-        return index + 1, None
-    return index + 1, "'"
+
+    code = "unparseable_hook_types"
 
 
-def _advance_past_double_quote(line: str, index: int) -> tuple[int, Optional[str]]:
-    """One step of the scan while inside a double-quoted scalar: `\\"` is a
-    literal double quote (and consumes the character after it) and does
-    not close it, any other `"` does. Returns the next index to scan and
-    the quote state after this step.
+#: One line declaring the key: optional leading whitespace (an indented or
+#: nested occurrence, never the real top-level declaration), an optional
+#: matching quote around the key (a quoted key, also not accepted), then
+#: the colon and whatever follows it on the same line.
+_KEY_LINE: Final = re.compile(
+    r"^(?P<indent>\s*)(?P<quote>['\"]?)default_install_hook_types(?P=quote)"
+    r"(?P<space>\s*):(?P<tail>.*)$"
+)
+
+#: A ``key: "value`` that opens a quote and never closes it on this line —
+#: the one shape that would make the *next* line the fold of a different
+#: key's multi-line quoted scalar rather than a real mapping key (such a
+#: scalar may continue with no indentation at all, reading exactly like a
+#: clean declaration to a line-based scanner).
+_OPEN_SCALAR: Final = re.compile(r"^[^:]*:\s*([\"'])(?:(?!\1).)*$")
+
+#: A plain hook type name: pre-commit's own stage names are lowercase
+#: words joined by hyphens, nothing else.
+_HOOK_TYPE: Final = re.compile(r"^[a-z-]+$")
+
+#: Drop a trailing ``# comment``. A hook type name is only ``[a-z-]+``, so
+#: it never itself contains ``#``, and a ``#`` starts a YAML comment only
+#: at the very start of a line or after whitespace.
+_COMMENT: Final = re.compile(r"(?:^|\s)#.*$")
+
+_UNREADABLE_HOOK_TYPES = (
+    "default_install_hook_types is present but not in either plain shape "
+    "this reader follows: a flow list closed on one line "
+    "(`default_install_hook_types: [a, b]`), or a block list of `- a` "
+    "lines, each a bare or simply quoted hook type name."
+)
+
+
+def _strip_hook_types_comment(line: str) -> str:
+    return _COMMENT.sub("", line, count=1)
+
+
+def _hook_type(item: str) -> str:
+    """One flow or block item, simply unquoted: a bare or quoted
+    ``[a-z-]+`` name. Anything else — an escape, a nested collection, an
+    empty or non-matching value — is not a shape this reader follows."""
+    item = item.strip()
+    if len(item) >= 2 and item[0] == item[-1] and item[0] in "'\"":
+        item = item[1:-1]
+    if not _HOOK_TYPE.match(item):
+        raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
+    return item
+
+
+def _find_hook_types_declaration(lines: list[str]) -> Optional[tuple[int, str]]:
+    """The one line declaring the key at column 0, unquoted, unspaced --
+    as ``(index, text after the colon)`` -- or ``None`` if the key is
+    genuinely absent. Raises :class:`UnparseableHookTypesError` for any
+    other mention: indented, quoted, spaced, duplicated, or the fold of a
+    different key's still-open multi-line quoted scalar.
     """
-    if line[index] == "\\":
-        return index + 2, '"'
-    if line[index] == '"':
-        return index + 1, None
-    return index + 1, '"'
-
-
-def _scan_line(
-    line: str, start_quote: Optional[str]
-) -> tuple[Optional[str], Optional[int]]:
-    """The one escape-aware quote scan both :func:`_quote_state_after` and
-    :func:`_strip_inline_comment` read off of (DG-478 review): the quote
-    character still open at the end of *line*, and the index of a trailing
-    comment's ``#``, or ``None`` for either when there is none.
-
-    Before this, :func:`_strip_inline_comment` toggled quote state on every
-    bare ``'``/``"`` with no escape awareness at all, while this scan
-    already was — so an escaped double quote inside a flow item
-    (``["a\\"b", "pre-commit"]``) desynchronised the two: the comment
-    stripper thought the quote had already closed where this scan knew it
-    had not, either cutting a line in the wrong place or leaving a real
-    trailing comment baked into the value. One scan, read twice, cannot
-    drift apart from itself.
-
-    A ``#`` also starts a comment with **no** preceding whitespace at all
-    when it directly follows a token that just closed — a quoted scalar's
-    closing quote, or a flow collection's closing ``]``/``}`` — the same as
-    PyYAML itself reads it (DG-483 review: confirmed against
-    ``yaml.safe_load``, not assumed, since YAML elsewhere requires a
-    preceding space for ``#`` to start a comment). ``['pre-commit']#why``
-    is read as the list ``['pre-commit']`` with a comment, not a shape
-    this reader cannot follow.
-    """
-    quote = start_quote
-    index = 0
-    length = len(line)
-    comment_may_start_bare = False
-    while index < length:
-        if quote == "'":
-            index, quote = _advance_past_single_quote(line, index)
-            comment_may_start_bare = quote is None
-            continue
-        if quote == '"':
-            index, quote = _advance_past_double_quote(line, index)
-            comment_may_start_bare = quote is None
-            continue
-        char = line[index]
-        if char == "'":
-            quote = "'"
-            comment_may_start_bare = False
-        elif char == '"':
-            quote = '"'
-            comment_may_start_bare = False
-        elif char == "#" and (
-            index == 0 or line[index - 1].isspace() or comment_may_start_bare
-        ):
-            return quote, index
-        else:
-            comment_may_start_bare = char in "]}"
-        index += 1
-    return quote, None
-
-
-def _quote_state_after(line: str, start_quote: Optional[str]) -> Optional[str]:
-    """The quote character still open at the end of *line*, given it
-    started inside *start_quote* (``None`` if *line* started outside any
-    quoted scalar). See :func:`_scan_line`."""
-    quote, _ = _scan_line(line, start_quote)
-    return quote
-
-
-def _strip_inline_comment(line: str) -> str:
-    """Remove a trailing YAML comment from *line*.
-
-    A ``#`` starts a comment only when it sits outside any quoted string
-    and is either at the very start of the line or preceded by whitespace —
-    the same rule a YAML parser applies, enough of it for the one kind of
-    line this module ever reads (a scalar key, a flow list, or a ``- item``
-    line). Without this, ``default_install_hook_types: [pre-commit,
-    commit-msg]  # wires commit-msg too`` read its own trailing comment as
-    part of the list text, failed to match the flow pattern, and silently
-    fell back to pre-commit's bare default — dropping the declared
-    ``commit-msg`` hook out of the check entirely while still reporting ok.
-
-    Shares :func:`_scan_line` with :func:`_quote_state_after` (DG-478
-    review) rather than its own, escape-blind toggle, so the two can never
-    disagree about where a quote is still open on this one line (always
-    scanned fresh, never carrying state from a previous line — the same
-    assumption every call site already made).
-    """
-    _, comment_index = _scan_line(line, None)
-    return line if comment_index is None else line[:comment_index]
-
-
-#: The double-quoted YAML escapes this hand-rolled reader decodes itself,
-#: each a single character after the backslash mapping to its one decoded
-#: character — confirmed against ``yaml.safe_load`` (DG-483 review), not
-#: assumed. ``\\"`` and ``\\\\`` were already handled before this ticket;
-#: the rest (``\n``, ``\t``, ``\b``, ``\0``, ``\/``) are the ones the
-#: DG-475/478 reviewer found left as two literal characters instead of
-#: being decoded.
-_DOUBLE_QUOTE_SIMPLE_ESCAPES: Final = {
-    "\\": "\\",
-    '"': '"',
-    "n": "\n",
-    "t": "\t",
-    "b": "\b",
-    "0": "\0",
-    "/": "/",
-}
-
-
-def _decode_double_quoted_body(body: str) -> str:
-    """*body*, the text between a double-quoted item's own quotes,
-    YAML-decoded the same way PyYAML itself would (DG-483 review).
-
-    Only the escapes in :data:`_DOUBLE_QUOTE_SIMPLE_ESCAPES` and the
-    ``\\xNN``/``\\uNNNN`` hex forms are decoded — real YAML escapes this
-    reader does not implement (``\\a``, ``\\v``, ``\\f``, ``\\r``, ``\\e``,
-    ``\\U........``, the named Unicode escapes) and anything malformed (a
-    truncated ``\\x``/``\\u``, an unrecognised escape letter, a trailing
-    lone backslash) raise :class:`UnparseableHookTypesError` rather than
-    being decoded wrong or left as literal backslash-letter text — this
-    reader must never return a value that could differ from
-    ``yaml.safe_load``'s, and refusing the shape is always safe where
-    decoding it is not implemented.
-    """
-    decoded: list[str] = []
-    index = 0
-    length = len(body)
-    while index < length:
-        char = body[index]
-        if char != "\\":
-            decoded.append(char)
-            index += 1
-            continue
-        escape = body[index + 1] if index + 1 < length else ""
-        if escape in _DOUBLE_QUOTE_SIMPLE_ESCAPES:
-            decoded.append(_DOUBLE_QUOTE_SIMPLE_ESCAPES[escape])
-            index += 2
-            continue
-        if escape in ("x", "u"):
-            digit_count = 2 if escape == "x" else 4
-            hex_digits = body[index + 2 : index + 2 + digit_count]
-            if len(hex_digits) != digit_count or not all(
-                digit in string.hexdigits for digit in hex_digits
-            ):
-                raise UnparseableHookTypesError(
-                    f"default_install_hook_types contains a malformed "
-                    f"\\{escape} escape: {body!r}.",
-                    remediation=(
-                        "Write the hook type's double-quoted value with a "
-                        "complete \\x (two hex digits) or \\u (four hex "
-                        "digits) escape, or avoid the escape entirely."
-                    ),
-                )
-            decoded.append(chr(int(hex_digits, 16)))
-            index += 2 + digit_count
-            continue
-        raise UnparseableHookTypesError(
-            f"default_install_hook_types contains a double-quoted escape "
-            f"this reader does not decode: {body!r}.",
-            remediation=(
-                "Rewrite the hook type's double-quoted value without "
-                "this escape, or use single quotes, or a plain unquoted "
-                "hook type name."
-            ),
-        )
-    return "".join(decoded)
-
-
-def _unquote_hook_type(item: str) -> str:
-    """*item*, a single flow or block list entry, YAML-unquoted the same
-    way PyYAML itself would for this one scalar shape (DG-478, DG-483
-    review): a matching pair of quotes is stripped, and a single-quoted
-    item's own ``''`` is un-escaped to a literal ``'`` — ``'can''t'`` reads
-    as ``can't``, not the literal text ``can''t`` a bare
-    ``strip("'\\"")`` left behind. A double-quoted item is decoded through
-    :func:`_decode_double_quoted_body`, which raises
-    :class:`UnparseableHookTypesError` for any escape it cannot decode
-    exactly as YAML would, rather than leaving it literal. An item not
-    opening and closing with the same quote character is returned with
-    only its outermost quote characters trimmed, unchanged from this
-    module's behaviour before this ticket — a hook type name has no real
-    use for one here.
-    """
-    if len(item) >= 2 and item[0] == item[-1] == "'":
-        return item[1:-1].replace("''", "'")
-    if len(item) >= 2 and item[0] == item[-1] == '"':
-        return _decode_double_quoted_body(item[1:-1])
-    return item.strip("'\"")
-
-
-def _scan_flow_list_body(stripped: str) -> Optional[str]:
-    """The exact text between a flow list's own ``[`` and its matching
-    ``]`` on *stripped* (``default_install_hook_types: [...]``, already
-    comment-stripped) — or ``None`` if *stripped* does not open a flow
-    list at all, so the caller can try block style next and fail loud
-    for anything else.
-
-    A quote-and-bracket-aware scan, not the "capture everything between
-    the first ``[`` and the last ``]``" pattern this reader used before
-    (DG-483 follow-up review): that pattern cannot tell a nested flow
-    collection from one more plain character, so
-    ``[[a],b]#comment`` — read correctly as a comment once DG-483 taught
-    this scanner that a bare ``#`` right after a closing bracket starts
-    one — went on to match the old pattern and silently returned
-    ``['[a]', 'b']``, a different, narrower list than ``yaml.safe_load``'s
-    own ``[['a'], 'b']``. Any ``[``, ``{``, ``}`` outside a quoted scalar
-    is refused outright: this reader follows one flat list, one level
-    deep, never a nested collection, and must say so rather than guess at
-    flattening or mis-splitting one. A quoted scalar's own brackets
-    (``["[a]"]``) are left alone, read later by
-    :func:`_unquote_hook_type` the same as any other quoted content.
-    """
-    prefix_match = _HOOK_TYPES_FLOW_OPEN.match(stripped)
-    if not prefix_match:
-        return None
-    index = prefix_match.end()
-    length = len(stripped)
-    body_start = index
-    quote: Optional[str] = None
-    while index < length:
-        if quote == "'":
-            index, quote = _advance_past_single_quote(stripped, index)
-            continue
-        if quote == '"':
-            index, quote = _advance_past_double_quote(stripped, index)
-            continue
-        char = stripped[index]
-        if char == "'":
-            quote = "'"
-        elif char == '"':
-            quote = '"'
-        elif char == "]":
-            body = stripped[body_start:index]
-            remainder = stripped[index + 1 :]
-            return None if remainder.strip() else body
-        elif char in "[{}":
-            raise UnparseableHookTypesError(
-                "default_install_hook_types contains a nested flow "
-                f"collection, which this reader does not follow: {stripped!r}.",
-                remediation=(
-                    "Write default_install_hook_types as a flat flow "
-                    "list of plain or quoted hook type names, with no "
-                    "nested [...] or {...}."
-                ),
-            )
-        index += 1
-    raise UnparseableHookTypesError(
-        "default_install_hook_types' flow list is not closed on the "
-        f"same line: {stripped!r}.",
-        remediation=(
-            "Close default_install_hook_types' flow list ([...]) on the "
-            "same line it opens on."
-        ),
-    )
-
-
-def _split_flow_list_body(body: str) -> list[str]:
-    """*body* (a flow list's own content, already proven free of any
-    unquoted nested bracket by :func:`_scan_flow_list_body`), split on
-    its top-level commas — a comma inside a quoted item is never a split
-    point (``['a,b']`` is the one item ``a,b``, not two), the same
-    quote-awareness :func:`_scan_line` already applies to ``#``.
-    """
-    items: list[str] = []
-    start = 0
-    index = 0
-    quote: Optional[str] = None
-    length = len(body)
-    while index < length:
-        if quote == "'":
-            index, quote = _advance_past_single_quote(body, index)
-            continue
-        if quote == '"':
-            index, quote = _advance_past_double_quote(body, index)
-            continue
-        char = body[index]
-        if char == "'":
-            quote = "'"
-        elif char == '"':
-            quote = '"'
-        elif char == ",":
-            items.append(body[start:index])
-            start = index + 1
-        index += 1
-    items.append(body[start:])
-    return items
-
-
-def _require_no_empty_hook_type(item: str) -> None:
-    """Raise :class:`UnparseableHookTypesError` if *item* (already
-    YAML-unquoted) is empty or whitespace-only (DG-487 review).
-
-    `declared_hook_types` used to filter these out of a flow list
-    (`['']` silently returned `[]` where `yaml.safe_load` returns
-    `['']`), so a declared list that was empty after parsing read as
-    "nothing declared" to `guard.git_hooks` — and
-    `missing_hook_types([], ...)` returns `[]` for an empty list, so the
-    check reported ok having checked nothing at all, the exact failure
-    mode DG-466 exists to rule out. Failing loud here, for an empty item
-    and for a declared list with no items at all, means `guard.git_hooks`
-    never reports ok on an empty checklist while the key is present —
-    only the key being genuinely *absent* still reads as pre-commit's own
-    bare default.
-    """
-    if not item.strip():
-        raise UnparseableHookTypesError(
-            "default_install_hook_types declares an empty hook type, "
-            "which pre-commit itself rejects — reporting ok without a "
-            "real hook type to check would be an empty checklist "
-            "silently read as nothing wrong.",
-            remediation=(
-                "Remove the empty item from default_install_hook_types, "
-                "or give it a real hook type name."
-            ),
-        )
-
-
-def _normalized_hook_types_declaration(line: str) -> Optional[str]:
-    """*line*, comment-stripped and collapsed to the canonical
-    ``default_install_hook_types:`` this module's own flow/block patterns
-    match — or ``None`` if *line* is not this key at all.
-
-    Collapses two shapes YAML itself reads identically to the bare,
-    unspaced key: quoted (`"default_install_hook_types": [...]`) and
-    spaced before the colon (`default_install_hook_types : [...]`).
-    Matching only the literal, unquoted, unspaced text would silently read
-    either one as the key being absent (DG-469 review).
-    """
-    stripped = _strip_inline_comment(line).strip()
-    match = _HOOK_TYPES_KEY_RE.match(stripped)
-    if not match:
-        return None
-    return _HOOK_TYPES_KEY_PREFIX + stripped[match.end() :]
-
-
-def _find_top_level_hook_types_line(lines: list[str]) -> Optional[tuple[int, str]]:
-    """The last line declaring `default_install_hook_types` at column 0 of
-    the top-level mapping, as ``(index, normalized_line)`` — or ``None`` if
-    it is absent there.
-
-    **Last** top-level occurrence, matching PyYAML's own mapping semantics
-    (the `Loader=SafeLoader` pre-commit itself loads the config with): a
-    duplicate top-level key is not an error to PyYAML, the later one wins,
-    and this reader must agree rather than read the first one pre-commit
-    itself would have already discarded (DG-469 review).
-
-    Raises :class:`UnparseableHookTypesError` when the key appears only
-    nested — under a `repos:` hook entry or any other unrelated key — since
-    that is never the declaration pre-commit itself reads, and treating it
-    as silently absent risks the same "could not read this" versus
-    "nothing was declared" collapse :func:`declared_hook_types` already
-    guards against for an unrecognised value. Also raised when the key
-    text opens a line that is actually the continuation of a different
-    key's multi-line quoted scalar: a double-quoted scalar's continuation
-    line needs no indentation at all, so it can fold text that reads
-    exactly like a clean top-level declaration onto column 0 even though
-    the parsed document has no such key there (DG-469 review). This reader
-    is deliberately conservative about that one shape — a line scanner,
-    not a parser, so it fails loud the moment it cannot prove a match is a
-    real mapping key, rather than guess.
-    """
-    top_level: Optional[tuple[int, str]] = None
-    nested_only = False
-    open_quote: Optional[str] = None
+    found: Optional[tuple[int, str]] = None
     for index, raw_line in enumerate(lines):
-        starts_inside_quote = open_quote is not None
-        if starts_inside_quote:
-            candidate = _HOOK_TYPES_KEY_RE.match(raw_line.strip())
-            if candidate:
-                raise UnparseableHookTypesError(
-                    "default_install_hook_types appears to start a line "
-                    "that is actually the continuation of a different "
-                    "key's multi-line quoted value, not a real mapping "
-                    "key — refusing to guess which one is meant.",
-                    remediation=(
-                        "Rewrite the other key's multi-line quoted scalar "
-                        "so no continuation line starts with "
-                        "default_install_hook_types, or move the real "
-                        "declaration onto its own clean line."
-                    ),
-                )
-        else:
-            normalized = _normalized_hook_types_declaration(raw_line)
-            if normalized is not None:
-                comment_stripped = _strip_inline_comment(raw_line)
-                if comment_stripped.lstrip(" \t") != comment_stripped:
-                    # Indented under something else — never the
-                    # top-level declaration pre-commit itself reads.
-                    nested_only = True
-                else:
-                    top_level = (index, normalized)
-        open_quote = _quote_state_after(raw_line, open_quote)
-
-    if top_level is not None:
-        return top_level
-
-    if nested_only:
-        raise UnparseableHookTypesError(
-            "default_install_hook_types is present but only nested under "
-            "another key, not at the top level of .pre-commit-config.yaml, "
-            "where pre-commit itself reads it.",
-            remediation=(
-                "Move default_install_hook_types to column 0 of "
-                ".pre-commit-config.yaml's top-level mapping, or remove "
-                "the nested occurrence if it was not meant as this "
-                "declaration."
-            ),
-        )
-    return None
+        line = _strip_hook_types_comment(raw_line)
+        match = _KEY_LINE.match(line)
+        if match is None:
+            continue
+        previous = _strip_hook_types_comment(lines[index - 1]) if index > 0 else ""
+        if _OPEN_SCALAR.match(previous):
+            raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
+        indent, quote, space, tail = match.group("indent", "quote", "space", "tail")
+        if indent or quote or space or found is not None:
+            raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
+        found = (index, tail.strip())
+    return found
 
 
 def declared_hook_types(config_text: str) -> list[str]:
-    """`default_install_hook_types` exactly as *config_text* declares it.
+    """`default_install_hook_types` as plainly written in a
+    `.pre-commit-config.yaml`: a flow list closed on one line (`[a, b]`)
+    or a block list of `- a` lines, each a bare or simply quoted name,
+    with an optional trailing comment.
 
-    Reads flow style (``[pre-commit, commit-msg]``) or block style (one
-    ``- type`` per line), with an inline comment on either shape stripped
-    first rather than baked into the result. Falls back to pre-commit's own
-    default of ``("pre-commit",)`` **only** when the key is genuinely
-    absent from the file — never a list this module hardcodes itself, so a
-    config later adding a third or fourth hook type (DG-464, in parallel,
-    is expected to add ``pre-push`` to this very key) is read correctly
-    with no code change here.
-
-    Deliberately hand-rolled rather than a full YAML parser: this reads one
-    scalar list, the same shape :func:`declared_version` reads one scalar
-    out of ``pyproject.toml`` above, and PyYAML is not a dependency this
-    package's own runtime carries — only `pre-commit`'s own dev extra pulls
-    it in, and introducing it here for one list would be the second-surface
-    mistake this project keeps writing up.
-
-    A value present but not in a shape this reader recognises — a YAML
-    anchor (``&types``), an unterminated multi-line flow list, or any other
-    scalar — raises :class:`UnparseableHookTypesError` rather than silently
-    reusing the undeclared-key default: the two are different facts, and
-    collapsing "could not read this" into "nothing was declared" is exactly
-    how a real ``commit-msg``/``pre-push`` declaration could drop out of
-    the check while it kept reporting ok.
-
-    Read only at column 0 of the top-level mapping — pre-commit itself only
-    ever honours the key there. The key matched as plain text with no
-    regard for indentation would read a `default_install_hook_types:` line
-    nested inside a `repos:` hook entry, or under any other unrelated key,
-    as the top-level declaration, which is never what pre-commit itself
-    does with it. A declaration that appears only nested is not silently
-    treated as absent either — it fails loud via
-    :class:`UnparseableHookTypesError`, the same as any other shape this
-    reader cannot follow, since a config carrying the string only
-    indented could just as easily be a real declaration broken by a stray
-    indent as an unrelated use of the same words, and the two must not
-    collapse into "use the default" either.
-
-    A leading BOM (U+FEFF) is stripped before scanning: `str.strip()`
-    does not remove it, and it otherwise hides a genuine column-0
-    declaration on the first line behind what looks like leading
-    whitespace that is not " " or "\\t" either.
-
-    The key is also recognised quoted (`"default_install_hook_types":
-    [...]`) and with space before the colon
-    (`default_install_hook_types : [...]`) — both valid YAML pre-commit
-    reads the same as the bare, unspaced form — and, when it appears more
-    than once at the top level, the **last** occurrence wins, the same as
-    PyYAML's own duplicate-key behaviour under the `SafeLoader` pre-commit
-    itself loads the config with.
+    The key genuinely absent is the only case that falls back to
+    pre-commit's own default of `("pre-commit",)`. Anything else the
+    key's text appears in but this reader does not understand — an
+    anchor, an escape, a nested or multi-line flow list, a quoted or
+    duplicated key, the key only indented under something else, or an
+    empty list — raises :class:`UnparseableHookTypesError` rather than
+    silently falling back: a declared hook type must never be read as
+    undeclared.
     """
-    lines = config_text.lstrip(chr(0xFEFF)).splitlines()
-    found = _find_top_level_hook_types_line(lines)
+    lines = config_text.lstrip("\ufeff").splitlines()
+    found = _find_hook_types_declaration(lines)
     if found is None:
         return list(_DEFAULT_HOOK_TYPES_WHEN_UNDECLARED)
-    top_level_index, stripped = found
+    declaration_index, tail = found
 
-    flow_body = _scan_flow_list_body(stripped)
-    if flow_body is not None:
-        items = [
-            _unquote_hook_type(piece.strip())
-            for piece in _split_flow_list_body(flow_body)
-        ]
-        for item in items:
-            _require_no_empty_hook_type(item)
-        return items
+    if tail.startswith("["):
+        if not tail.endswith("]"):
+            raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
+        body = tail[1:-1].strip()
+        if not body:
+            raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
+        return [_hook_type(item) for item in body.split(",")]
+    if tail:
+        raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
 
-    if _HOOK_TYPES_BLOCK_KEY.match(stripped):
-        types: list[str] = []
-        for following in lines[top_level_index + 1 :]:
-            item = _strip_inline_comment(following).strip()
-            if not item:
-                continue
-            if not item.startswith("-"):
-                break
-            types.append(_unquote_hook_type(item[1:].strip()))
-        if not types:
-            # The key is present but declares no `- type` lines at all —
-            # the block-style equivalent of `[]` (DG-487 review): never
-            # read as "nothing declared" and silently fall back to
-            # pre-commit's own default.
-            raise UnparseableHookTypesError(
-                "default_install_hook_types is present but declares no "
-                "hook types at all.",
-                remediation=(
-                    "Add at least one `- type` line under "
-                    "default_install_hook_types, or remove the key "
-                    "entirely to use pre-commit's own default."
-                ),
-            )
-        for item in types:
-            _require_no_empty_hook_type(item)
-        return types
-
-    # The key is present but matches neither recognised shape: an
-    # anchor (`&types [...]` / `&types pre-commit`), an unterminated
-    # flow list (`[` with no matching `]` on this line), or any other
-    # scalar. Fail loud rather than silently falling back.
-    raise UnparseableHookTypesError(
-        f"default_install_hook_types is present but not in a "
-        f"recognised shape: {stripped!r}. Expected a flow list "
-        "(`[a, b]`, closed on the same line) or a block list of "
-        "`- type` lines.",
-        remediation=(
-            "Rewrite default_install_hook_types in "
-            ".pre-commit-config.yaml as a single-line flow list or a "
-            "block list of `- type` lines, with no YAML anchor and no "
-            "multi-line flow list — neither is read by this check."
-        ),
-    )
+    types: list[str] = []
+    for line in lines[declaration_index + 1 :]:
+        item = _strip_hook_types_comment(line).strip()
+        if not item:
+            continue
+        if not item.startswith("-"):
+            break
+        types.append(_hook_type(item[1:]))
+    if not types:
+        raise UnparseableHookTypesError(_UNREADABLE_HOOK_TYPES)
+    return types
 
 
 def hooks_dir(git_root: Path) -> Optional[Path]:
