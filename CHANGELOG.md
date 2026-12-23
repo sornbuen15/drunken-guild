@@ -7,7 +7,7 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
-## Unreleased
+## 2.2.1 — 2026-12-23
 
 ### Fixed
 - The floor refuses a force push, a hard reset, a forced clean and a recursive forced delete in every
@@ -17,6 +17,11 @@ while a release is being prepared, and is renamed to the version when it is tagg
 
 ### Changed
 - The documents say that the deny floor runs in Claude Code only.
+- `drunken-doctor` reads the common ways to write `default_install_hook_types`, and says how to
+  rewrite a form it cannot read.
+- The installer, doctor and hook code is split into smaller files. No fence was removed.
+
+**After updating:** run `drunken-install all`, then `drunken-install hook --apply`.
 
 ## 2.2.0 — 2026-12-22
 
