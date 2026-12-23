@@ -8,6 +8,8 @@ read the same as one typed on its own.
 
 - :func:`merges_or_pushes_protected`: an agent merging a pull request, or
   pushing straight to a protected branch. A human reviews and merges.
+- :func:`destroys_work`: a force push, a hard reset, a forced clean, or a
+  recursive forced delete.
 - :func:`feeds_interpreter_stdin`: Python reading its program from stdin,
   which on Windows hangs in the REPL loop and has filled a disk.
 
@@ -18,6 +20,7 @@ alone: the floor denies what it can read, and stays silent otherwise.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shlex
@@ -411,7 +414,7 @@ def decode_ansi_c_quotes(command: str) -> str:
     :func:`core.permission_rules.segments_with_leading_operator` already
     tracks, and only reads ``$'`` as ANSI-C quoting where no quote is open
     at that position -- exactly where a real shell would read one. Public:
-    :func:`core.hook._bypasses_hook_floor` and this module's own
+    :func:`core.hook_bypass._bypasses_hook_floor` and this module's own
     :func:`_segments`/:func:`inner_lines` run it, each checking the raw
     text and this decoded form *both* and denying if either does: a decode
     this function does not yet model is a no-op, never a reason to stop
@@ -586,8 +589,11 @@ def _inner_line(words: list[str], operand: str | None = None) -> str | None:
     return None
 
 
+#: Every fence walks the same command, so the last few walks are kept. Callers
+#: read the lists and never change them.
+@functools.lru_cache(maxsize=16)
 def _scan_variant(
-    command: str, powershell: bool
+    command: str, powershell: bool, max_steps: int
 ) -> tuple[list[tuple[str, str, list[str]]], list[str], bool]:
     """``(operator, segment, words)`` for every command *command* runs, the
     ones inside a wrapper included, heredoc text left out -- and, side by
@@ -599,7 +605,7 @@ def _scan_variant(
     that is :func:`_segments`/:func:`inner_lines`'s own job, so this is the
     one place the raw and the decoded text run the *same* walk.
 
-    The third value is whether :data:`_MAX_UNWRAP` ran out before every
+    The third value is whether *max_steps* ran out before every
     wrapped command still waiting to be examined was: a command nested
     behind enough wrapper layers to hit that ceiling has not actually been
     read in full, and :func:`unwrap_budget_exceeded` is how a caller finds
@@ -610,7 +616,7 @@ def _scan_variant(
     found: list[tuple[str, str, list[str]]] = []
     lines: list[str] = []
     steps = 0
-    while pending and steps < _MAX_UNWRAP:
+    while pending and steps < max_steps:
         steps += 1
         line = pending.pop()
         lines.append(line)
@@ -658,7 +664,9 @@ def _segments(
     decoded one (see :func:`_variants`)."""
     found: list[tuple[str, str, list[str]]] = []
     for variant in _variants(command, powershell):
-        variant_found, _lines, _exhausted = _scan_variant(variant, powershell)
+        variant_found, _lines, _exhausted = _scan_variant(
+            variant, powershell, _MAX_UNWRAP
+        )
         found.extend(variant_found)
     return found
 
@@ -673,7 +681,7 @@ def unwrap_budget_exceeded(command: str, powershell: bool = False) -> bool:
     _bypasses_hook_floor` denies outright when this is true, rather than
     trusting whatever the partial read those two found."""
     return any(
-        _scan_variant(variant, powershell)[2]
+        _scan_variant(variant, powershell, _MAX_UNWRAP)[2]
         for variant in _variants(command, powershell)
     )
 
@@ -728,7 +736,9 @@ def inner_lines(command: str, powershell: bool = False) -> list[str]:
     """
     lines: list[str] = []
     for variant in _variants(command, powershell):
-        _found, variant_lines, _exhausted = _scan_variant(variant, powershell)
+        _found, variant_lines, _exhausted = _scan_variant(
+            variant, powershell, _MAX_UNWRAP
+        )
         lines.extend(variant_lines)
     return lines
 
@@ -813,6 +823,78 @@ def merges_or_pushes_protected(command: str, powershell: bool = False) -> bool:
         if program == "git":
             sub, rest = _subcommand(words, _GIT_GLOBAL_OPTS_WITH_VALUE)
             if sub == "push" and _pushes_protected(rest):
+                return True
+    return False
+
+
+#: Programs that delete files: the POSIX one, and the PowerShell and ``cmd`` names.
+_DELETE_PROGRAMS: Final = frozenset(
+    {"rm", "remove-item", "ri", "del", "erase", "rd", "rmdir"}
+)
+#: ``rm``'s own short options, alone or bundled: ``-rf``, ``-fr``, ``-Rf``.
+_RM_SHORT_OPTIONS: Final = re.compile(r"^-[dfirv]+$")
+
+
+def _short_option(args: list[str], letter: str) -> bool:
+    """Whether *letter* is set among *args*, alone (``-f``) or bundled (``-uf``)."""
+    return any(re.match(r"^-[A-Za-z]+$", arg) and letter in arg for arg in args)
+
+
+def _long_option(args: list[str], option: str) -> bool:
+    """Whether *option* is among *args*, in full or shortened: ``git`` and
+    ``rm`` both read ``--har`` as ``--hard``."""
+    return any(len(arg) > 2 and option.startswith(arg) for arg in args)
+
+
+def _deletes_recursively_by_force(args: list[str]) -> bool:
+    """Whether a delete program's *args* ask for both recursion and force, in
+    ``rm``, PowerShell (any unambiguous abbreviation) or ``cmd`` spelling."""
+    recursive = _long_option(args, "--recursive")
+    force = _long_option(args, "--force")
+    for arg in args:
+        option = arg.lower().split(":", 1)[0]
+        bundled = bool(_RM_SHORT_OPTIONS.match(option))
+        if option == "/s" or (bundled and "r" in option):
+            recursive = True
+        if option == "/q" or (bundled and "f" in option):
+            force = True
+        if len(option) > 2 and "-recurse".startswith(option):
+            recursive = True
+        if len(option) > 2 and "-force".startswith(option):
+            force = True
+    return recursive and force
+
+
+def _git_discards_work(subcommand: str, args: list[str]) -> bool:
+    """Whether a git command overwrites published history or throws away
+    uncommitted work: a force push, a hard reset, a forced clean."""
+    if subcommand == "reset":
+        return _long_option(args, "--hard")
+    if "--dry-run" in args or _short_option(args, "n"):
+        return False
+    if subcommand == "clean":
+        return _long_option(args, "--force") or _short_option(args, "f")
+    if subcommand == "push":
+        refspecs = _after_options(args, _PUSH_OPTIONS_WITH_VALUE)[1:]
+        return (
+            _long_option(args, "--force")
+            or any(arg.startswith("--force-w") for arg in args)
+            or _short_option(args, "f")
+            or any(spec.startswith("+") for spec in refspecs)
+        )
+    return False
+
+
+def destroys_work(command: str, powershell: bool = False) -> bool:
+    """Whether *command* force pushes, hard resets, force cleans, or deletes
+    recursively by force, wherever its options stand in the line."""
+    for _operator, words in _commands(command, powershell):
+        program = _program(words[0])
+        if program in _DELETE_PROGRAMS and _deletes_recursively_by_force(words[1:]):
+            return True
+        if program == "git":
+            subcommand, args = _subcommand(words, _GIT_GLOBAL_OPTS_WITH_VALUE)
+            if _git_discards_work(subcommand, args):
                 return True
     return False
 

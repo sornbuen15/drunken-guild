@@ -23,7 +23,7 @@ and running more than one project. Use the canonical pages for the other topics:
 | Project registry | `src/core/registry.py` | One file (`projects.json` under `$DRUNKEN_HOME`) holding every project's Jira, checkout path and notification webhook. Credentials appear only as references. |
 | Jira MCP server | `src/jira_mcp/server.py` | Exposes Jira operations as MCP tools for a coding agent to call directly ([Integration Guide](./Integration-Guide.md)). |
 | Notifier | `src/core/notify.py` | One POST to a Discord webhook: a line and a link. Never raises; says why when it could not send. |
-| Permission floor | `src/core/hook.py` (`drunken-hook`) | The PreToolUse hook: refuses what `.claude/settings.json` denies and a call it cannot read; silent otherwise. |
+| Permission floor | `src/core/hook.py` (`drunken-hook`) | The Claude Code PreToolUse hook: refuses secrets, destructive commands, what `.claude/settings.json` denies and a call it cannot read; silent otherwise. |
 
 **AI behavior boundaries** live in [`AGENTS.md`](./AGENTS.md); `CLAUDE.md` is only its one-line adapter.
 
@@ -120,8 +120,9 @@ misconfigured — `drunken-doctor` reports that as `skip`.
 
 **Approvals happen in the conversation**: the Boss is reading → ask them there. Not reading →
 notify and park, pick up the answer next session; nothing is killed for going unanswered. What no
-answer can grant — a force push, a hard reset, a recursive delete, reading `.env` — is refused by
-`.claude/settings.json` and `drunken-hook` before either is consulted. See the `ask-boss` skill.
+answer can grant — a force push, a hard reset, a recursive forced delete, reading `.env` — is
+refused by `drunken-hook` in every project before either is consulted. The hook runs in Claude Code
+only; see [`docs/fences.md`](./docs/fences.md) for other agents, and the `ask-boss` skill.
 
 ## 5. Multi-project orchestration
 

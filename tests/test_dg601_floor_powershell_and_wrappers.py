@@ -24,7 +24,7 @@ by ``hook.decide()`` directly, no settings file or mode involved:
 
 import pytest
 
-from core import hook
+from core import hook, hook_bypass
 from core import permission_rules as pr
 
 NO_RULES = pr.Rules()
@@ -113,7 +113,7 @@ WRAPPED_OR_QUOTED_BYPASSES = [
 def test_wrapped_or_ansi_c_quoted_bypasses_are_denied(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B7: GIT_CONFIG_* env-var config injection and a bypass alias
@@ -132,7 +132,7 @@ GIT_CONFIG_AND_ALIAS_BYPASSES = [
 def test_git_config_env_and_alias_bypasses_are_denied(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B8: an assignment carried past env/uv run/export/declare/typeset/set
@@ -152,7 +152,7 @@ ASSIGNMENT_WALKING_BYPASSES = [
 def test_assignment_is_read_past_every_prefix_shape(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B9: pre-commit uninstall, tokenised rather than matched as raw text. -
@@ -170,7 +170,7 @@ PRECOMMIT_UNINSTALL_SHAPES = [
 def test_precommit_uninstall_is_read_past_quoting_and_options(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- B10: git pull --no-verify. --------------------------------------------
@@ -182,7 +182,7 @@ def test_precommit_uninstall_is_read_past_quoting_and_options(command: str) -> N
 def test_git_pull_no_verify_is_denied(command: str) -> None:
     decision = _decide(command)
     assert decision.permission == "deny", command
-    assert decision.reason == hook.HOOK_FLOOR_BYPASS
+    assert decision.reason == hook_bypass.HOOK_FLOOR_BYPASS
 
 
 # --- Must stay allowed: the fences above must not start catching these. ---

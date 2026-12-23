@@ -65,6 +65,9 @@ versions or operating systems.
 
 ## Limits
 
+The deny floor and both routing hooks run in Claude Code only. No other agent has them; see
+[`fences.md`](./fences.md) for what guards the others.
+
 The shared skills describe workflows; they do not install themselves or guarantee an agent's
 native skill discovery. Jira is optional and only available when registered. Token reporting is an
 optional measurement task and must state its data source and coverage. The evaluation log is not a

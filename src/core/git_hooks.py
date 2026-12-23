@@ -25,12 +25,12 @@ Three things this installer must never do, each with a test:
   guess it is safe to replace.
 * **Never bake in a worktree-specific path.** `git rev-parse --git-path
   hooks` resolves to the *shared* hooks directory of the common git dir
-  even from a linked worktree (reused here via :func:`core.doctor.
+  even from a linked worktree (reused here via :func:`core.doctor_git_hooks.
   hooks_dir`, the same resolution DG-466's doctor check already relies
   on) -- one install covers every worktree, and the hook template itself
   names no path outside ``$REPO_ROOT`` it discovers at run time.
 * **Honour ``core.hooksPath``.** Resolved through the same
-  :func:`core.doctor.hooks_dir`, which already follows it -- this
+  :func:`core.doctor_git_hooks.hooks_dir`, which already follows it -- this
   installer never assumes ``<git_root>/.git/hooks``.
 """
 
@@ -40,7 +40,7 @@ import os
 import stat
 from pathlib import Path
 
-from .doctor import hooks_dir
+from .doctor_git_hooks import hooks_dir
 from .errors import ValidationError
 
 #: The one file this installer ever writes.
@@ -123,7 +123,7 @@ def is_ours(hook_path: Path) -> bool:
 def _make_executable(path: Path) -> None:
     # Windows has no exec bit of its own to set -- `os.access(..., X_OK)`
     # already reports every file executable there regardless (the same
-    # reason `core.doctor.missing_hook_types` skips the check), and git
+    # reason `core.doctor_git_hooks.missing_hook_types` skips the check), and git
     # for Windows runs a hook through its own shell association rather
     # than requiring one. Nothing to do; nothing to get wrong either.
     if os.name == "nt":

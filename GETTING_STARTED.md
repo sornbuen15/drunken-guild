@@ -12,7 +12,7 @@ flowchart LR
 Needs [`uv`](https://docs.astral.sh/uv/) and Git.
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.0   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.1   # pick the tag you want
 drunken-install all                                                      # skills + agents -> ~/.claude
 drunken-install extras --apply                                          # optional: the older skills and agents
 drunken-install hook --apply                                            # session context + per-prompt routing + deny floor
@@ -107,8 +107,8 @@ itself exists — a bad credential can come back `200` with an empty list; confi
 yourself the first time); that this machine's installed skills and agents match the package; and
 that the hooks actually run rather than merely sitting unused in `~/.claude/settings.json`.
 `drunken-install hook --apply` installs all three: the SessionStart context, the per-prompt
-route, and the PreToolUse deny floor (`drunken-hook`), which refuses secret reads in every
-project. A missing or outdated floor is a doctor failure, not a warning.
+route, and the PreToolUse deny floor (`drunken-hook`), which refuses secret reads and destructive
+commands in every project. All three run in Claude Code only; Codex and other agents do not get them. A missing or outdated floor is a doctor failure, not a warning.
 
 ## Where to go next
 
