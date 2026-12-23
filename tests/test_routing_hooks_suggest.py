@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from core import install
+from core import routing
 
 ORDERS = re.compile(
     r"instead of doing|before doing the work|do this first|do not ask|\bmust\b|\balways\b",
@@ -27,7 +27,7 @@ def _route_text(tmp_path: Path) -> str:
     (skill / "SKILL.md").write_text(
         "---\nname: git-workflow\ndescription: Git.\n---\n", encoding="utf-8"
     )
-    text = install.route_text(
+    text = routing.route_text(
         "please help with this git commit and open a pull request",
         tmp_path / "skills",
         tmp_path / "agents",
@@ -40,7 +40,7 @@ def _route_text(tmp_path: Path) -> str:
 def hook_text(request, tmp_path: Path) -> str:
     if request.param == "prompt":
         return _route_text(tmp_path)
-    return install.render_context(tmp_path / "skills", tmp_path / "agents")
+    return routing.render_context(tmp_path / "skills", tmp_path / "agents")
 
 
 def test_a_hook_gives_no_order(hook_text: str) -> None:
@@ -54,7 +54,7 @@ def test_a_hook_says_it_is_a_suggestion_and_who_decides(hook_text: str) -> None:
 
 
 def test_the_session_hook_says_a_question_is_answered_not_built() -> None:
-    assert "A question, review or plan is answered, not built" in install.ROUTING_RULE
+    assert "A question, review or plan is answered, not built" in routing.ROUTING_RULE
 
 
 @pytest.mark.parametrize(
@@ -65,4 +65,4 @@ def test_the_session_hook_says_a_question_is_answered_not_built() -> None:
     ],
 )
 def test_the_session_hook_still_names_every_route(name: str) -> None:
-    assert name in install.ROUTING_RULE
+    assert name in routing.ROUTING_RULE

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from core import doctor, install
+from core import doctor, hook_registration, install
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BARE_FLOOR = "drunken-hook"
@@ -34,15 +34,13 @@ def stub_resolvers(monkeypatch, tmp_path):
     hook_exe.parent.mkdir()
     hook_exe.write_bytes(b"")
     command = f'"{hook_exe}"'
-    monkeypatch.setattr(
-        install, "resolve_hook_command", lambda: (install.GUILD_HOOK_FALLBACK, True)
-    )
-    monkeypatch.setattr(
-        install,
-        "resolve_route_hook_command",
-        lambda: (install.GUILD_ROUTE_FALLBACK, True),
-    )
-    monkeypatch.setattr(install, "resolve_floor_hook_command", lambda: (command, True))
+
+    def fake_resolve(spec):
+        if spec is hook_registration.FLOOR_HOOK:
+            return (command, True)
+        return (spec.fallback, True)
+
+    monkeypatch.setattr(hook_registration, "resolve_command", fake_resolve)
     return command
 
 
@@ -114,10 +112,14 @@ class TestApplyWritesTheFloorEntry:
         import os
 
         hook_exe = bin_dir / ("drunken-hook.exe" if os.name == "nt" else "drunken-hook")
-        monkeypatch.setattr(install, "_running_drunken_install", lambda: str(installer))
-        command, resolved = install.resolve_floor_hook_command()
+        monkeypatch.setattr(
+            hook_registration, "_running_drunken_install", lambda: str(installer)
+        )
+        command, resolved = hook_registration.resolve_command(
+            hook_registration.FLOOR_HOOK
+        )
         assert resolved is True
-        assert install._split_hook_command(command) == [str(hook_exe)]
+        assert hook_registration._split_hook_command(command) == [str(hook_exe)]
 
 
 class TestOtherPreToolUseEntriesArePreserved:
@@ -145,8 +147,15 @@ class TestOtherPreToolUseEntriesArePreserved:
 
 class TestFloorCommandIdentification:
     def test_accepts_the_bare_and_the_quoted_absolute_command(self) -> None:
-        assert install._is_guild_floor_command(BARE_FLOOR) is True
-        assert install._is_guild_floor_command('"/opt/alpha/bin/drunken-hook"') is True
+        assert (
+            hook_registration.is_ours(hook_registration.FLOOR_HOOK, BARE_FLOOR) is True
+        )
+        assert (
+            hook_registration.is_ours(
+                hook_registration.FLOOR_HOOK, '"/opt/alpha/bin/drunken-hook"'
+            )
+            is True
+        )
 
     @pytest.mark.parametrize(
         "command",
@@ -159,7 +168,7 @@ class TestFloorCommandIdentification:
     def test_rejects_anything_else(self, command) -> None:
         """The project-level `uv run ... drunken-hook` form is a project's own entry, not
         the user-level one this installer owns -- remove must never touch it."""
-        assert install._is_guild_floor_command(command) is False
+        assert hook_registration.is_ours(hook_registration.FLOOR_HOOK, command) is False
 
 
 def floor_settings(tmp_path: Path, command: str) -> Path:
@@ -218,14 +227,14 @@ class TestDoctorFloorHookCheck:
         attacker.write_bytes(b"")
         settings_path = floor_settings(tmp_path, f'"{attacker}"')
         monkeypatch.setattr(
-            install, "resolve_floor_hook_command", lambda: (BARE_FLOOR, False)
+            hook_registration, "resolve_command", lambda spec: (BARE_FLOOR, False)
         )
         monkeypatch.setattr(install.shutil, "which", lambda name: None)
 
         def must_not_run(*_args, **_kwargs):
             raise AssertionError("an untrusted floor command must not be executed")
 
-        monkeypatch.setattr(install.subprocess, "run", must_not_run)
+        monkeypatch.setattr(hook_registration.subprocess, "run", must_not_run)
         report = doctor.Report()
         doctor._check_floor_hook(report, settings_path)
         check = floor_check(report)
@@ -238,9 +247,9 @@ class TestDoctorFloorHookCheck:
         command = silent_floor_command()
         settings_path = floor_settings(tmp_path, command)
         monkeypatch.setattr(
-            install, "resolve_floor_hook_command", lambda: (command, True)
+            hook_registration, "resolve_command", lambda spec: (command, True)
         )
-        monkeypatch.setattr(install, "_is_guild_floor_command", lambda c: c == command)
+        monkeypatch.setattr(hook_registration, "is_ours", lambda spec, c: c == command)
         report = doctor.Report()
         doctor._check_floor_hook(report, settings_path)
         check = floor_check(report)
@@ -251,9 +260,9 @@ class TestDoctorFloorHookCheck:
         command = working_floor_command()
         settings_path = floor_settings(tmp_path, command)
         monkeypatch.setattr(
-            install, "resolve_floor_hook_command", lambda: (command, True)
+            hook_registration, "resolve_command", lambda spec: (command, True)
         )
-        monkeypatch.setattr(install, "_is_guild_floor_command", lambda c: c == command)
+        monkeypatch.setattr(hook_registration, "is_ours", lambda spec, c: c == command)
         report = doctor.Report()
         doctor._check_floor_hook(report, settings_path)
         check = floor_check(report)
@@ -262,17 +271,21 @@ class TestDoctorFloorHookCheck:
 
 class TestVerifyFloorHookCommand:
     def test_the_develop_floor_denies_the_probe(self) -> None:
-        ok, reason = install.verify_floor_hook_command(working_floor_command())
+        ok, reason = hook_registration.verify(
+            hook_registration.FLOOR_HOOK, working_floor_command()
+        )
         assert ok is True, reason
 
     def test_a_silent_hook_is_reported_as_not_denying(self) -> None:
-        ok, reason = install.verify_floor_hook_command(silent_floor_command())
+        ok, reason = hook_registration.verify(
+            hook_registration.FLOOR_HOOK, silent_floor_command()
+        )
         assert ok is False
         assert "did not deny" in reason
 
     def test_a_missing_program_is_reported(self, tmp_path) -> None:
-        ok, reason = install.verify_floor_hook_command(
-            f'"{tmp_path / "no-such-drunken-hook.exe"}"'
+        ok, reason = hook_registration.verify(
+            hook_registration.FLOOR_HOOK, f'"{tmp_path / "no-such-drunken-hook.exe"}"'
         )
         assert ok is False
         assert "not found" in reason

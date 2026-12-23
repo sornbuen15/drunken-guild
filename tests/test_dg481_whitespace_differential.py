@@ -25,7 +25,7 @@ from typing import Final, Optional
 
 import pytest
 
-from core import hook
+from core import hook, hooks_dir
 from core import permission_rules as pr
 
 # ---------------------------------------------------------------------------
@@ -386,14 +386,15 @@ def _old_denies_relative_redirect(segment: str) -> bool:
 
 def _new_denies_hooks_dir_redirect(segment: str) -> bool:
     return any(
-        hook._HOOKS_DIR_PATTERN.search(t)
-        for t in hook._writing_redirect_targets(segment)
+        hooks_dir._HOOKS_DIR_PATTERN.search(t)
+        for t in hooks_dir._writing_redirect_targets(segment)
     )
 
 
 def _new_denies_relative_redirect(segment: str) -> bool:
     return any(
-        hook._is_relative_target(t) for t in hook._writing_redirect_targets(segment)
+        hooks_dir._is_relative_target(t)
+        for t in hooks_dir._writing_redirect_targets(segment)
     )
 
 

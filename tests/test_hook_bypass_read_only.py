@@ -8,7 +8,7 @@ text that only mentions a bypass. None of them can skip or disable a hook.
 
 import pytest
 
-from core import hook
+from core import hook, hook_bypass
 from core import permission_rules as pr
 
 NO_RULES = pr.Rules()
@@ -108,18 +108,21 @@ def test_real_bypasses_are_still_denied(command: str) -> None:
 #: DG-598 adversarial review (BLOCK): a quoted "<<EOF" is not a heredoc, so the
 #: lines after it are commands and must be read. Each decoy hides one command.
 DECOYS = [
-    ('echo "x <<EOF"\ngit commit --no-verify -m x\nEOF', hook.HOOK_FLOOR_BYPASS),
+    ('echo "x <<EOF"\ngit commit --no-verify -m x\nEOF', hook_bypass.HOOK_FLOOR_BYPASS),
     (
         "echo 'a <<EOF'\ngit config core.hooksPath /tmp/evil\nEOF",
-        hook.HOOK_FLOOR_BYPASS,
+        hook_bypass.HOOK_FLOOR_BYPASS,
     ),
-    ('echo "<<EOF"\nSKIP=ruff git commit -m x\nEOF', hook.HOOK_FLOOR_BYPASS),
-    ('echo "<<EOF"\npre-commit uninstall\nEOF', hook.HOOK_FLOOR_BYPASS),
-    ('echo "<<EOF"\nrm .git/hooks/pre-commit\nEOF', hook.HOOK_FLOOR_BYPASS),
-    ('echo "<<EOF"\ncat evil > .git/hooks/pre-commit\nEOF', hook.HOOK_FLOOR_BYPASS),
+    ('echo "<<EOF"\nSKIP=ruff git commit -m x\nEOF', hook_bypass.HOOK_FLOOR_BYPASS),
+    ('echo "<<EOF"\npre-commit uninstall\nEOF', hook_bypass.HOOK_FLOOR_BYPASS),
+    ('echo "<<EOF"\nrm .git/hooks/pre-commit\nEOF', hook_bypass.HOOK_FLOOR_BYPASS),
+    (
+        'echo "<<EOF"\ncat evil > .git/hooks/pre-commit\nEOF',
+        hook_bypass.HOOK_FLOOR_BYPASS,
+    ),
     (
         'git commit -m "two\nlines <<EOF"\ngit commit --no-verify -m y\nEOF',
-        hook.HOOK_FLOOR_BYPASS,
+        hook_bypass.HOOK_FLOOR_BYPASS,
     ),
     ('echo "x <<EOF"\ngit push origin main\nEOF', hook.AGENT_MERGE),
     ('echo "x <<EOF"\npython -\nEOF', hook.STDIN_INTERPRETER),
@@ -168,7 +171,7 @@ DECOYS_ROUND_2 = [
 
 @pytest.mark.parametrize("command", DECOYS_ROUND_2)
 def test_a_misread_heredoc_hides_nothing(command: str) -> None:
-    assert _decide(command).reason == hook.HOOK_FLOOR_BYPASS, command
+    assert _decide(command).reason == hook_bypass.HOOK_FLOOR_BYPASS, command
 
 
 def test_a_powershell_here_string_is_text_only_in_powershell() -> None:

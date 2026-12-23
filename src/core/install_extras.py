@@ -17,8 +17,8 @@ checkout, the repository's own ``plugins/drunken-extras``.
   "remove it".
 * **An existing file that already differs from the packaged one is reported as ``"differs"``, never
   overwritten** — the same rule ``install_agents`` enforces for a role adapter already on disk.
-* **Link-safety is reused, not reinvented**: the same ``_is_link``/``_assert_inside``/atomic-write
-  helpers ``core.install`` already uses for the core skills and agents.
+* **Link-safety is reused, not reinvented**: the same ``core.fs_safety`` link checks and
+  atomic-write helper ``core.install`` already uses for the core skills and agents.
 """
 
 from __future__ import annotations
@@ -28,15 +28,10 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from .errors import ValidationError
-from .install import (
-    InstallRefusedError,
-    _differs,
-    _is_link,
-    _package_dir,
-    _skill_folders,
-    _write_atomic,
-)
+from .fs_safety import InstallRefusedError
+from .fs_safety import is_link as _is_link
 from .install import SkillAction as _Action  # re-exported shape, same fields
+from .install import _differs, _package_dir, _skill_folders, _write_atomic
 
 __all__ = [
     "InstallRefusedError",

@@ -16,7 +16,7 @@ from test_dg601_adversarial_review import (
     WRAPPED_LEGITIMATE_POWERSHELL_CORPUS,
 )
 
-from core import hook, shell_text
+from core import hook, hook_bypass, shell_text
 from core import permission_rules as pr
 
 PROJECT_RULES = pr.Rules(
@@ -195,7 +195,7 @@ def test_heredocs_nested_too_deeply_to_read_are_denied(levels):
     }
     decision = hook.decide(payload, PROJECT_RULES)
     assert decision.permission == "deny"
-    assert decision.reason == hook.UNWRAP_BUDGET_EXCEEDED
+    assert decision.reason == hook_bypass.UNWRAP_BUDGET_EXCEEDED
 
 
 def test_heredocs_nested_a_few_levels_are_read():
@@ -210,7 +210,9 @@ def test_more_readings_than_the_limit_is_denied(monkeypatch):
         "tool_input": {"command": "# don't\nbash -c \"# can't\nls\""},
         "cwd": "",
     }
-    assert hook.decide(payload, PROJECT_RULES).reason == hook.UNWRAP_BUDGET_EXCEEDED
+    assert (
+        hook.decide(payload, PROJECT_RULES).reason == hook_bypass.UNWRAP_BUDGET_EXCEEDED
+    )
 
 
 @pytest.mark.parametrize("powershell", [False, True])

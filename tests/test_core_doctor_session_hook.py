@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 
-from core import doctor, install
+from core import doctor, hook_registration
 
 
 def _named(report, name):
@@ -32,7 +32,9 @@ class TestSessionHookCheck:
         worktree's own venv — the same thing the reviewer verified live with
         ``claude -p --include-hook-events`` (DG-513)."""
         settings_path = tmp_path / "settings.json"
-        install.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         report = doctor.Report()
         doctor._check_session_hook(report, settings_path)
         check = _named(report, "routes.session_hook")
@@ -47,15 +49,17 @@ class TestSessionHookCheck:
         so the check must actually run the command, not just find the entry."""
         settings_path = tmp_path / "settings.json"
         monkeypatch.setattr(
-            install,
-            "resolve_hook_command",
-            lambda: ("/no/such/drunken-install context", True),
+            hook_registration,
+            "resolve_command",
+            lambda spec: ("/no/such/drunken-install context", True),
         )
-        install.apply_hook(settings_path, apply=True)
+        hook_registration.apply(
+            hook_registration.SESSION_HOOK, settings_path, apply=True
+        )
         monkeypatch.setattr(
-            install,
-            "verify_hook_command",
-            lambda command, **kw: (False, "was not found"),
+            hook_registration,
+            "verify",
+            lambda spec, command, **kw: (False, "was not found"),
         )
         report = doctor.Report()
         doctor._check_session_hook(report, settings_path)
