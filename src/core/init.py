@@ -781,7 +781,11 @@ def _build_written_report(
     unchanged from what used to be inline in ``main``.
     """
     written: list[str] = []
-    if project_id and args.path and project_root is not None:
+    # Refreshing the block of a project's existing AGENTS.md writes nothing else.
+    only_the_block = (
+        args.guild_block and existed_before and instructions_dir == project_root
+    )
+    if project_id and args.path and project_root is not None and not only_the_block:
         written = _generate_instruction_files(
             document, project_id, instructions_dir, args
         )

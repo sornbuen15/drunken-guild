@@ -1061,6 +1061,19 @@ class TestGuildBlockInAProjectThatTracksItsAgentsMd:
         assert run("--project", "app", "--path", str(checkout), "--guild-block") == 0
         assert (checkout / "AGENTS.md").read_text(encoding="utf-8") == merged
 
+    @pytest.mark.parametrize(
+        ("agents", "code"),
+        [(OLD, 0), ("# ours\n<!-- guild-block:start -->\nno end\n", 1)],
+        ids=["refreshed", "refused"],
+    )
+    def test_a_missing_claude_md_is_not_created(self, tmp_path, agents, code) -> None:
+        checkout = self._checkout(tmp_path)
+        _run_git("rm", "-q", "CLAUDE.md", cwd=checkout)
+        (checkout / "AGENTS.md").write_text(agents, encoding="utf-8")
+
+        assert run("--project", "app", "--path", str(checkout), "--guild-block") == code
+        assert not (checkout / "CLAUDE.md").exists()
+
     def test_the_rest_of_the_registry_entry_is_kept(self, tmp_path) -> None:
         checkout = self._checkout(tmp_path)
         assert run("--project", "app", "--description", "keep me") == 0
