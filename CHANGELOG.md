@@ -7,7 +7,7 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
-## Unreleased
+## 2.3.0 — 2026-12-28
 
 ### Added
 - `drunken-jira-mcp --shared` keeps one Jira server for every session on the machine, so 1Password
@@ -24,6 +24,14 @@ while a release is being prepared, and is renamed to the version when it is tagg
 
 **In a project that copied the old hook:** remove the `SessionStart` entry that starts with
 `Work as the guild` from its `.claude/settings.json`.
+
+**After updating:** run `drunken-install all`, then `drunken-install hook --apply`. To share one Jira
+server, register it again with `--shared`:
+
+```bash
+claude mcp remove --scope user drunken-jira-mcp
+claude mcp add --scope user drunken-jira-mcp -- <path to drunken-jira-mcp> --shared
+```
 
 ## 2.2.1 — 2026-12-23
 
