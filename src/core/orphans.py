@@ -130,6 +130,17 @@ _LEFTOVER_PATTERNS: Final = (
 )
 
 
+#: The background Jira server that ``drunken-jira-mcp --shared`` starts. It
+#: outlives the session that started it on purpose, so it is not a leftover.
+_SHARED_SERVER: Final = re.compile(r"-m\s+jira_mcp\.shared\b")
+
+
+def is_shared_server(command: str) -> bool:
+    """Whether *command* is the shared Jira server. ``reap`` still lists it,
+    because an update cannot replace the installed files while it runs."""
+    return _SHARED_SERVER.search(command) is not None
+
+
 def is_session_leftover(command: str) -> bool:
     """Whether *command* matches a known session-leftover shape.
 

@@ -668,7 +668,9 @@ def _resolve_instructions_dir(
     ``None`` when there is nowhere to write them yet (DG-442).
 
     This repository's own checkout: *project_root* itself, unchanged,
-    tracked. Any other project (a project under the guild): refuses outright
+    tracked. A project that tracks its own AGENTS.md, with ``--guild-block``
+    and no config repo: *project_root* too, so its block can be refreshed. Any
+    other project (a project under the guild): refuses outright
     if it already tracks either file (``_refuse_if_already_tracked``); else
     the config repo's own ``<project_id>`` folder, but only once that folder
     already exists — generation never creates one on its own, see
@@ -678,6 +680,14 @@ def _resolve_instructions_dir(
     git_root = _resolve_git_root(entry, project_root)
     if _target_is_this_repository(git_root):
         return project_root
+
+    # A project that keeps AGENTS.md in its own git refreshes its block there:
+    # the file is already shared, and only the text between the markers changes.
+    if args.guild_block and not args.config_repo:
+        tracked = _tracked_instruction_files(git_root, project_root)
+        agents_is_tracked = any(name.endswith("AGENTS.md") for name in tracked)
+        if agents_is_tracked and (project_root / "AGENTS.md").is_file():
+            return project_root
 
     _refuse_if_already_tracked(git_root, project_root)
     candidate = _config_repo_project_folder(args, project_id)
@@ -771,7 +781,11 @@ def _build_written_report(
     unchanged from what used to be inline in ``main``.
     """
     written: list[str] = []
-    if project_id and args.path and project_root is not None:
+    # Refreshing the block of a project's existing AGENTS.md writes nothing else.
+    only_the_block = (
+        args.guild_block and existed_before and instructions_dir == project_root
+    )
+    if project_id and args.path and project_root is not None and not only_the_block:
         written = _generate_instruction_files(
             document, project_id, instructions_dir, args
         )

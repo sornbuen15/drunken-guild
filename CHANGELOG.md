@@ -7,6 +7,24 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
+## Unreleased
+
+### Added
+- `drunken-jira-mcp --shared` keeps one Jira server for every session on the machine, so 1Password
+  asks for a fingerprint once and not in every session. `--stop-shared` ends it. It is optional; how to
+  turn it on is in `src/jira_mcp/README.md`.
+
+### Fixed
+- `drunken-init --guild-block` refreshes the guild block of a project that keeps `AGENTS.md` in its
+  own Git. It used to refuse, so those projects kept an old table.
+
+### Removed
+- `templates/claude-session-hook.md`. `drunken-install hook --apply` registers the session hook for
+  every project, and the old one made each answer end with a list of skills that were not used.
+
+**In a project that copied the old hook:** remove the `SessionStart` entry that starts with
+`Work as the guild` from its `.claude/settings.json`.
+
 ## 2.2.1 — 2026-12-23
 
 ### Fixed
