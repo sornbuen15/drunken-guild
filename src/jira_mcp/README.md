@@ -117,6 +117,33 @@ config carrying `--project` registered at *user* scope reached every session on 
 them all one project's board while reporting success (DG-341). A missing or unknown id is refused
 with the registered ids named, never guessed.
 
+## One server for every session
+
+An agent starts its own server for each session. With an `op://` credential, 1Password then asks for
+your fingerprint in every new session. Add `--shared` and the machine keeps one server instead: it
+asks once, holds the token in memory, and answers every session.
+
+```bash
+claude mcp remove --scope user drunken-jira-mcp
+claude mcp add --scope user drunken-jira-mcp -- <path to drunken-jira-mcp> --shared
+```
+
+| You want to | Do this |
+|---|---|
+| Start it | nothing; the first session that needs it starts it |
+| Use a new token, or an edited registry | `drunken-jira-mcp --stop-shared`; the next call starts a new one |
+| Update the guild | the same command first, because Windows locks the files of a running program |
+| Go back to one server per session | remove `--shared` from the configuration |
+
+- **The token stays in the server's memory.** It is not written to a file, and neither the agent nor
+  the process the agent starts receives it.
+- **It listens on 127.0.0.1 only.** Each request needs an access key, kept in
+  `~/.drunken/jira-shared.json`, a file only you can read.
+- **Locking 1Password does not stop it.** Until you stop the server or restart the machine, a program
+  that runs under your account and reads the key file can use Jira through it, but cannot read the token.
+- **An `env://` credential comes from the session that started the server.** Use the default mode
+  when sessions need different values.
+
 ## Available Features for Agents
 
 Once connected, the AI Agent will automatically discover the following capabilities:

@@ -179,7 +179,9 @@ Then declare the server **once per machine** at the user level of your agent —
 claude mcp add --scope user drunken-jira-mcp -- "$(command -v drunken-jira-mcp)"
 ```
 
-The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING_STARTED.md).
+The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING_STARTED.md). If
+1Password asks for a fingerprint in every session, use
+[one server for every session](../src/jira_mcp/README.md#one-server-for-every-session).
 
 > `uv tool install` ignores `uv.lock`, so the tool environment can drift inside the allowed
 > dependency range. To pin it to the lockfile, export a temporary requirements file, confirm the

@@ -1436,7 +1436,9 @@ def _check_orphans(
     protected = orphans.protected_pids(table)
     leftover = [o for o in orphans.find_orphans(table) if o.pid not in protected]
     holders = [
-        h for h in orphans.find_lock_holders(table, roots) if h.pid not in protected
+        h
+        for h in orphans.find_lock_holders(table, roots)
+        if h.pid not in protected and not orphans.is_shared_server(h.command)
     ]
 
     # Merged by pid: a process can be named by both (an orphaned

@@ -9,6 +9,11 @@ while a release is being prepared, and is renamed to the version when it is tagg
 
 ## Unreleased
 
+### Added
+- `drunken-jira-mcp --shared` keeps one Jira server for every session on the machine, so 1Password
+  asks for a fingerprint once and not in every session. `--stop-shared` ends it. It is optional; how to
+  turn it on is in `src/jira_mcp/README.md`.
+
 ### Fixed
 - `drunken-init --guild-block` refreshes the guild block of a project that keeps `AGENTS.md` in its
   own Git. It used to refuse, so those projects kept an old table.

@@ -1,11 +1,18 @@
 import json
 import re
+import sys
 from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
 from core.context import ProjectContext
-from core.errors import ConfigError, UpstreamError, ValidationError, as_tool_result
+from core.errors import (
+    ConfigError,
+    DrunkenError,
+    UpstreamError,
+    ValidationError,
+    as_tool_result,
+)
 from core.registry import ProjectRegistry
 
 from . import assign, backlog, edits
@@ -750,7 +757,10 @@ async def jira_submit_for_review(
 
 
 def main() -> None:
-    """Start the server. It takes no arguments, and that is the fix.
+    """Start the server. It takes no project, and that is the fix.
+
+    ``--shared`` uses one server for every session on the machine, and
+    ``--stop-shared`` ends it; see :mod:`jira_mcp.shared`.
 
     `--project` is gone (DG-341). It was what user scope was able to pin: one
     entry in `~/.claude.json` reaches every session on the machine, so a server
@@ -763,7 +773,18 @@ def main() -> None:
     failure is `sys.exit(2)`, which killed the process before the MCP handshake
     and left the host with nothing to read.
     """
-    mcp.run(transport="stdio")
+    from . import shared  # noqa: PLC0415 - it imports this module to serve it
+
+    if "--stop-shared" in sys.argv[1:]:
+        try:
+            print(shared.stop())
+        except DrunkenError as exc:
+            print(f"error: {exc}\n  -> {exc.remediation}")
+            raise SystemExit(1) from None
+    elif "--shared" in sys.argv[1:]:
+        shared.bridge(sys.stdin.buffer, sys.stdout.buffer)
+    else:
+        mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

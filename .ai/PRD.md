@@ -431,6 +431,11 @@ expanded because it already exists.
 dashboard or database service. Jira, usage estimation and other integrations are optional. The core
 may use installed files, project documents, Git and tools invoked for the current task; it does not
 reintroduce Hub or claim machine-wide observation through another name.
+**Decided:** 2026-12-28 — the Boss: the optional Jira integration may keep one background server per
+machine (`drunken-jira-mcp --shared`). 1Password authorizes one process at a time, so a server per
+session asked for a fingerprint in every session. The server holds the credential in memory, listens
+on 127.0.0.1 only and answers only a caller with its access key. Reaching it from another machine is
+not decided.
 
 ### REQ-036 — Guidance is layered, sufficient and verified
 **Class:** Must

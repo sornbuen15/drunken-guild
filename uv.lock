@@ -343,6 +343,8 @@ source = { editable = "." }
 dependencies = [
     { name = "mcp" },
     { name = "python-dotenv" },
+    { name = "starlette" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -369,6 +371,8 @@ requires-dist = [
     { name = "pytest-mock", marker = "extra == 'dev'", specifier = ">=3.10.0" },
     { name = "python-dotenv", specifier = ">=0.21.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.4" },
+    { name = "starlette", specifier = ">=0.27" },
+    { name = "uvicorn", specifier = ">=0.31.1" },
 ]
 provides-extras = ["dev"]
 
