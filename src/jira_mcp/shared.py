@@ -71,7 +71,8 @@ def load_state() -> tuple[int, str]:
     """
     target = _state_file()
     if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.parent.exists():
+            paths.ensure_home()
         draft = target.with_name(f"{target.name}.{secrets.token_hex(8)}")
         draft.touch(mode=paths.SECRET_FILE_MODE)
         paths.secure_file(draft)
@@ -85,6 +86,11 @@ def load_state() -> tuple[int, str]:
             pass
         finally:
             draft.unlink()
+    if paths.is_group_or_world_accessible(target):
+        raise ConfigError(
+            f"{target} is open to other accounts, so its key cannot be trusted.",
+            remediation="Delete that file; the next call writes a new one.",
+        )
     try:
         state = json.loads(target.read_text(encoding="utf-8"))
         return int(state["port"]), str(state["key"])

@@ -143,6 +143,7 @@ def test_many_sessions_ask_for_the_credential_once(
         assert not any(answer["result"].get("isError") for answer in answers), answers
     assert len(seen) == 6, "every call reached Jira"
     assert asked == ["op://vault/item/field"], "one fingerprint for all sessions"
+    assert len(server_thread) == 1, "calls that arrive together start one server"
     assert TOKEN not in json.dumps(results)
 
 
@@ -233,6 +234,43 @@ def test_sessions_that_start_together_share_one_key() -> None:
 def test_the_key_file_is_for_the_owner_only() -> None:
     shared.load_state()
     assert not paths.is_group_or_world_accessible(shared._state_file())
+
+
+def test_only_a_new_state_folder_gets_its_permissions_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new folder is made owner-only. The owner may have opened an existing
+    one to another tool, and starting Jira must not undo that."""
+    calls: list[Path] = []
+    ensure_home = paths.ensure_home
+
+    def spy() -> Path:
+        calls.append(ensure_home())
+        return calls[-1]
+
+    monkeypatch.setattr(paths, "ensure_home", spy)
+
+    shared.load_state()
+    assert calls == [paths.home().path]
+
+    shared._state_file().unlink()
+    shared.load_state()
+    assert len(calls) == 1
+
+
+def test_a_key_file_that_others_can_open_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Someone else may have written it, and would then hold the key."""
+    shared.load_state()
+    monkeypatch.setattr(
+        paths,
+        "is_group_or_world_accessible",
+        lambda path: path == shared._state_file(),
+    )
+    with pytest.raises(ConfigError, match="open to other accounts") as caught:
+        shared.load_state()
+    assert "Delete that file" in str(caught.value.remediation)
 
 
 def test_a_damaged_state_file_says_what_to_do() -> None:
