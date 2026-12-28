@@ -66,7 +66,7 @@ Needs [`uv`](https://docs.astral.sh/uv/) and Git. One install gives you the comm
 and agents, which travel inside the package:
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.1   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.3.0   # pick the tag you want
 drunken-install all                                                       # → ~/.claude/skills and ~/.claude/agents
 ```
 
@@ -76,7 +76,7 @@ rewrites only files whose bytes differ, and never writes through a link. Add `--
 To update, install the newer tag and say what changed *before* applying it:
 
 ```bash
-uv tool install --force git+https://github.com/sornbuen15/drunken-guild@v2.2.1
+uv tool install --force git+https://github.com/sornbuen15/drunken-guild@v2.3.0
 drunken-install status      # what an update would change + the changelog entry; writes nothing
 drunken-install all         # apply it
 ```
@@ -179,7 +179,9 @@ Then declare the server **once per machine** at the user level of your agent —
 claude mcp add --scope user drunken-jira-mcp -- "$(command -v drunken-jira-mcp)"
 ```
 
-The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING_STARTED.md).
+The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING_STARTED.md). If
+1Password asks for a fingerprint in every session, use
+[one server for every session](../src/jira_mcp/README.md#one-server-for-every-session).
 
 > `uv tool install` ignores `uv.lock`, so the tool environment can drift inside the allowed
 > dependency range. To pin it to the lockfile, export a temporary requirements file, confirm the
@@ -226,7 +228,7 @@ The steps, the Windows form and the check are in [GETTING_STARTED.md](../GETTING
 The usual way — from a release tag, no clone (needs `uv` and Git):
 
 ```bash
-uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.2.1   # pick the tag you want
+uv tool install git+https://github.com/sornbuen15/drunken-guild@v2.3.0   # pick the tag you want
 drunken-install all                                                       # → ~/.claude/skills and ~/.claude/agents
 drunken-install status                                                    # later: what an update would change
 ```
@@ -356,6 +358,10 @@ Add `--guild-block` to merge the block into that existing file instead:
 ```bash
 uv run drunken-init --project drunken-guild --path "$PWD" --guild-block
 ```
+
+It works the same in a project that keeps `AGENTS.md` in its own Git: the change shows up in
+`git diff` for a normal pull request. `--path` also becomes the project's registered path, so do not
+point it at a temporary worktree without `--registry <another file>`.
 
 No block yet: it is inserted right after the file's first heading — a leading UTF-8 BOM, if there is
 one, stays at byte 0 and the heading is still found after it. An older block from a previous run:

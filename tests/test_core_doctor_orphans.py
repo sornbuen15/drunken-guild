@@ -138,3 +138,23 @@ class TestOrphansCheck:
         registry = ProjectRegistry(tmp_path / "projects.json")
         report = doctor.run_doctor(registry=registry, offline=True)
         assert _named(report, "processes.orphans") is not None
+
+
+def test_the_shared_jira_server_is_not_a_leftover() -> None:
+    """It outlives its session on purpose; `reap` must still list it, because
+    an update cannot replace the files of a running program."""
+    root = "C:/tools/drunken-guild/"
+    table = [
+        orphans.ProcessInfo(
+            pid=50,
+            ppid=9999,
+            start_time="t",
+            command=root + "Scripts/python.exe -P -m jira_mcp.shared",
+        )
+    ]
+    report = doctor.Report()
+
+    doctor._check_orphans(report, processes=table, tool_roots=[root])
+
+    assert report.checks[0].status == "ok"
+    assert [h.pid for h in orphans.find_lock_holders(table, [root])] == [50]

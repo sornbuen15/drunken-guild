@@ -1024,6 +1024,94 @@ class TestGuildBlockSafety:
         assert merged.index("# ours") < merged.index("<!-- guild-block:start -->")
 
 
+class TestGuildBlockInAProjectThatTracksItsAgentsMd:
+    """A project may keep AGENTS.md in its own git. Its guild block still has to
+    be refreshed when the guild changes, or its agents follow an old table."""
+
+    OLD = (
+        "# ours\nbefore\n"
+        "<!-- guild-block:start -->\nSTALE\n<!-- guild-block:end -->\n"
+        "after\n"
+    )
+
+    def _checkout(self, tmp_path):
+        checkout = _init_git_repo(tmp_path / "app")
+        (checkout / "AGENTS.md").write_text(self.OLD, encoding="utf-8", newline="")
+        (checkout / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        _run_git("add", "AGENTS.md", "CLAUDE.md", cwd=checkout)
+        _run_git("commit", "-q", "-m", "tracked", cwd=checkout)
+        return checkout
+
+    def test_only_the_block_changes_and_a_second_run_changes_nothing(
+        self, tmp_path
+    ) -> None:
+        checkout = self._checkout(tmp_path)
+
+        assert run("--project", "app", "--path", str(checkout), "--guild-block") == 0
+
+        merged = (checkout / "AGENTS.md").read_text(encoding="utf-8")
+        assert "STALE" not in merged
+        assert "/session-checkpoint" in merged, "the current table must be there"
+        assert merged.startswith("# ours\nbefore\n<!-- guild-block:start -->")
+        assert merged.endswith("<!-- guild-block:end -->\nafter\n")
+        assert (checkout / "CLAUDE.md").read_text(encoding="utf-8") == "@AGENTS.md\n"
+        exclude_file = checkout / ".git" / "info" / "exclude"
+        assert "AGENTS.md" not in exclude_file.read_text(encoding="utf-8")
+
+        assert run("--project", "app", "--path", str(checkout), "--guild-block") == 0
+        assert (checkout / "AGENTS.md").read_text(encoding="utf-8") == merged
+
+    @pytest.mark.parametrize(
+        ("agents", "code"),
+        [(OLD, 0), ("# ours\n<!-- guild-block:start -->\nno end\n", 1)],
+        ids=["refreshed", "refused"],
+    )
+    def test_a_missing_claude_md_is_not_created(self, tmp_path, agents, code) -> None:
+        checkout = self._checkout(tmp_path)
+        _run_git("rm", "-q", "CLAUDE.md", cwd=checkout)
+        (checkout / "AGENTS.md").write_text(agents, encoding="utf-8")
+
+        assert run("--project", "app", "--path", str(checkout), "--guild-block") == code
+        assert not (checkout / "CLAUDE.md").exists()
+
+    def test_the_rest_of_the_registry_entry_is_kept(self, tmp_path) -> None:
+        checkout = self._checkout(tmp_path)
+        assert run("--project", "app", "--description", "keep me") == 0
+
+        assert run("--project", "app", "--path", str(checkout), "--guild-block") == 0
+
+        entry = registry_contents(tmp_path)["projects"]["app"]
+        assert entry["description"] == "keep me"
+
+    def test_a_malformed_block_is_refused_file_untouched(self, tmp_path) -> None:
+        checkout = self._checkout(tmp_path)
+        broken = "# ours\n<!-- guild-block:start -->\nno end\n"
+        (checkout / "AGENTS.md").write_text(broken, encoding="utf-8")
+
+        assert run("--project", "app", "--path", str(checkout), "--guild-block") == 1
+        assert (checkout / "AGENTS.md").read_text(encoding="utf-8") == broken
+
+    def test_with_a_config_repo_the_tracked_file_is_still_refused(
+        self, tmp_path
+    ) -> None:
+        checkout = self._checkout(tmp_path)
+        (tmp_path / "config-repo" / "app").mkdir(parents=True)
+
+        assert (
+            run(
+                "--project",
+                "app",
+                "--path",
+                str(checkout),
+                "--config-repo",
+                str(tmp_path / "config-repo"),
+                "--guild-block",
+            )
+            == 1
+        )
+        assert (checkout / "AGENTS.md").read_text(encoding="utf-8") == self.OLD
+
+
 class TestGuildBlockSafetyForThisRepository:
     """DG-408, restored by round 2 review item 2: the same malformed-marker
     safety, for the *other* target DG-442 kept — this repository's own
