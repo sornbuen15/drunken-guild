@@ -423,6 +423,14 @@ uv run drunken-init --project alpha --migrate-ai-layer            # plan only
 uv run drunken-init --project alpha --migrate-ai-layer --apply    # back up, exclude, untrack
 ```
 
+A project that is **not registered yet** (registration is what refused it) is named with `--path`;
+the refusal prints that command. The migration does not register it: commit the staged removal,
+then run your `drunken-init` registration again.
+
+```bash
+uv run drunken-init --project alpha --path ~/code/alpha --migrate-ai-layer
+```
+
 The AI layer is intentionally untracked, so Git does not copy it into newly created worktrees.
 `drunken-doctor --project alpha --offline` reports linked worktrees that are missing or differ from
 the registered checkout. Synchronization is manual: preview first, then use `--apply` to copy only

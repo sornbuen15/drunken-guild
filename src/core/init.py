@@ -28,6 +28,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
+import subprocess  # nosec B404 -- quoting only
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -112,7 +114,27 @@ def _tracked_instruction_files(git_root: Path, project_root: Path) -> list[str]:
     return tracked
 
 
-def _refuse_if_already_tracked(git_root: Path, project_root: Path) -> None:
+def _migration_command(
+    project_id: str, project_root: Path, git_root: Path, registry: Optional[str]
+) -> str:
+    """The ``--migrate-ai-layer`` call for this checkout, quoted for the local shell.
+
+    It carries ``--path`` because the project is not registered yet when registration
+    is what refused it.
+    """
+    argv = ["drunken-init", "--project", project_id, "--path", str(project_root)]
+    if git_root != project_root:
+        offset = Path(os.path.relpath(git_root, project_root))
+        argv += ["--git-root", offset.as_posix()]
+    if registry:
+        argv += ["--registry", registry]
+    argv.append("--migrate-ai-layer")
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
+def _refuse_if_already_tracked(
+    project_id: str, git_root: Path, project_root: Path, registry: Optional[str]
+) -> None:
     """Refuse outright, before anything is written, when *project_root*'s
     own git already tracks AGENTS.md/CLAUDE.md (DG-442, REQ-019/020).
 
@@ -123,14 +145,16 @@ def _refuse_if_already_tracked(git_root: Path, project_root: Path) -> None:
     """
     tracked = _tracked_instruction_files(git_root, project_root)
     if tracked:
+        command = _migration_command(project_id, project_root, git_root, registry)
         raise TrackedInstructionFileConflictError(
             f"{project_root} already tracks {', '.join(tracked)} in its own "
             "git; drunken-init no longer writes a project's "
             "AGENTS.md/CLAUDE.md as a tracked file (REQ-019/REQ-020).",
             remediation=(
                 "Move the project's committed AI layer out with "
-                "`drunken-init --project <id> --migrate-ai-layer` (it shows "
-                "the plan first; add --apply to do it), then run this again."
+                f"`{command}` "
+                "(it shows the plan first; add --apply to do it), commit the "
+                "removal it stages, then run this again."
             ),
         )
 
@@ -366,10 +390,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--migrate-ai-layer",
         action="store_true",
         help=(
-            "Move a REGISTERED project's committed AI layer (AGENTS.md, CLAUDE.md, "
+            "Move a project's committed AI layer (AGENTS.md, CLAUDE.md, "
             ".claude/, ...) out of its git (DG-446): back it up outside the repo, "
             "untrack it (staged, never committed for you), exclude it. Shows the "
-            "plan only unless --apply is also given. Needs --project."
+            "plan only unless --apply is also given. Needs --project, and --path "
+            "if the project is not registered yet."
         ),
     )
     parser.add_argument(
@@ -689,7 +714,7 @@ def _resolve_instructions_dir(
         if agents_is_tracked and (project_root / "AGENTS.md").is_file():
             return project_root
 
-    _refuse_if_already_tracked(git_root, project_root)
+    _refuse_if_already_tracked(project_id, git_root, project_root, args.registry)
     candidate = _config_repo_project_folder(args, project_id)
     return candidate if candidate is not None and candidate.is_dir() else None
 
@@ -813,8 +838,42 @@ def _migration_backup_dir(args: argparse.Namespace, project_id: str) -> Path:
     return paths.home().path / "backups" / f"{project_id}-{stamp}"
 
 
+def _migration_target(
+    document: dict[str, Any], project_id: str, args: argparse.Namespace
+) -> Path:
+    """The git root to migrate: the registered one, else ``--path``.
+
+    ``--path`` may not point a registered project somewhere else: an operator who names
+    two different checkouts has to say which one they mean.
+    """
+    entry = document["projects"].get(project_id) or {}
+    if args.path:
+        path = os.path.abspath(os.path.expanduser(args.path))
+        if not os.path.isdir(path):
+            raise ValidationError(
+                f"Path does not exist: {path}",
+                remediation="Point --path at the project's checkout.",
+            )
+        registered = entry.get("path")
+        if not registered:
+            entry = {**entry, "path": path}
+            if args.git_root:
+                entry["git_root"] = args.git_root
+        elif os.path.realpath(registered) != os.path.realpath(path):
+            raise ValidationError(
+                f"{project_id!r} is registered at {registered}, not {path}.",
+                remediation="Drop --path to migrate the registered checkout.",
+            )
+    if not entry.get("path"):
+        raise ValidationError(
+            f"{project_id!r} is not registered with a path.",
+            remediation="Add --path <checkout> to name the project to migrate.",
+        )
+    return _resolve_git_root(entry, Path(entry["path"]))
+
+
 def _run_migrate_ai_layer(args: argparse.Namespace) -> int:
-    """``--migrate-ai-layer``: plan or perform it for one registered project (DG-446).
+    """``--migrate-ai-layer``: plan or perform it for one project (DG-446).
 
     Reads the registry and never writes it, and refuses this repository's own checkout, whose
     AI layer is the product and stays tracked (REQ-006).
@@ -827,14 +886,7 @@ def _run_migrate_ai_layer(args: argparse.Namespace) -> int:
     project_id = validate_project_id(args.project)
     registry_path = args.registry or str(paths.registry_path())
     document = _ensure_registry_document(registry_path)
-    entry = document["projects"].get(project_id)
-    if not entry or not entry.get("path"):
-        raise ValidationError(
-            f"{project_id!r} is not registered with a path.",
-            remediation="Register it first: drunken-init --project <id> --path <checkout>.",
-        )
-    project_root = Path(entry["path"])
-    git_root = _resolve_git_root(entry, project_root)
+    git_root = _migration_target(document, project_id, args)
     if _target_is_this_repository(git_root):
         raise ValidationError(
             f"{project_id!r} is this repository's own checkout; its AI layer is the product "
@@ -842,6 +894,10 @@ def _run_migrate_ai_layer(args: argparse.Namespace) -> int:
             remediation="Nothing to migrate here.",
         )
 
+    if args.apply:
+        # The default backup lives in the state directory, which an unregistered
+        # project may be the first thing to create: create it owner-only.
+        paths.ensure_home()
     result = layer_migrate.migrate_ai_layer_out(
         git_root, _migration_backup_dir(args, project_id), apply=bool(args.apply)
     )

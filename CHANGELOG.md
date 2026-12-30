@@ -7,6 +7,15 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
+## Unreleased
+
+### Fixed
+- `drunken-init --migrate-ai-layer --path <checkout>` works on a project that is not registered yet,
+  and the refusal to register a project that tracks `AGENTS.md`/`CLAUDE.md` prints that command.
+  Before, each of the two asked for the other to run first.
+- The content scan no longer reads an escaped regex such as `\\(sys.stdin\\)` as a network share,
+  so `drunken-doctor` stops failing on such a Claude permission rule. A network share is still found.
+
 ## 2.3.0 — 2026-12-28
 
 ### Added

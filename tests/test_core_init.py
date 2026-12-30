@@ -3,8 +3,11 @@
 
 import json
 import os
+import re
+import shlex
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -2762,3 +2765,82 @@ class TestRemoveProject:
         assert sorted(json.loads(real.read_text(encoding="utf-8"))["projects"]) == [
             "alpha"
         ]
+
+
+class TestMigratingAProjectThatIsNotRegisteredYet:
+    """Registration refuses a project that tracks its AI layer and names the migration, so
+    the migration has to work before the project is registered."""
+
+    @staticmethod
+    def _tracked_project(root):
+        root.mkdir()
+        (root / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+        (root / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["add", "-A"], [*identity, "commit", "-qm", "x"]):
+            subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+        return root
+
+    def test_the_command_the_refusal_prints_leads_to_a_registered_project(
+        self, tmp_path, capsys
+    ) -> None:
+        project = self._tracked_project(tmp_path / "my project")
+        register = ["--project", "alpha", "--path", str(project)]
+
+        assert run(*register) == 1
+        printed = re.search(r"`drunken-init (.+?)`", capsys.readouterr().out)
+        assert printed, "the refusal must name a command to run"
+        command = printed.group(1)
+        if os.name == "nt":
+            command = command.replace("\\", "\\\\")  # keep Windows separators
+        migrate = shlex.split(command)
+
+        assert run(*migrate) == 0, capsys.readouterr().out
+        assert run(*migrate, "--apply") == 0, capsys.readouterr().out
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-qm",
+                "untrack",
+            ],
+            cwd=project,
+            check=True,
+            capture_output=True,
+        )
+        assert run(*register) == 0, capsys.readouterr().out
+        assert "alpha" in registry_contents(tmp_path)["projects"]
+
+    def test_migrating_by_path_does_not_register(self, tmp_path) -> None:
+        project = self._tracked_project(tmp_path / "alpha")
+        argv = ["--project", "alpha", "--path", str(project), "--migrate-ai-layer"]
+
+        assert run(*argv) == 0
+        assert not (tmp_path / "state" / "projects.json").exists()
+
+    def test_a_path_other_than_the_registered_one_is_refused(
+        self, tmp_path, capsys
+    ) -> None:
+        registered = tmp_path / "first"
+        registered.mkdir()
+        assert run("--project", "alpha", "--path", str(registered)) == 0
+        subprocess.run(
+            ["git", "init", "-q"], cwd=registered, check=True, capture_output=True
+        )
+        other = self._tracked_project(tmp_path / "other")
+        argv = ["--project", "alpha", "--path", str(other), "--migrate-ai-layer"]
+
+        assert run(*argv, "--apply") == 1
+        assert "is registered at" in capsys.readouterr().out
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=other,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert status.stdout == "", "a checkout the registry does not name stays as is"
