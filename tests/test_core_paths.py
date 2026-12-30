@@ -100,19 +100,21 @@ class TestPermissions:
         else:
             assert stat.S_IMODE(created.stat().st_mode) == paths.HOME_MODE
 
-    def test_ensure_home_tightens_an_existing_loose_directory(
+    def test_ensure_home_leaves_an_existing_directory_alone(
         self, monkeypatch, tmp_path
     ) -> None:
-        loose = tmp_path / "state"
-        loose.mkdir(mode=0o777)
-        monkeypatch.setenv(paths.ENV_HOME, str(loose))
+        """The owner may have opened it to another tool; init must not undo that."""
+        existing = tmp_path / "state"
+        existing.mkdir()
+        monkeypatch.setenv(paths.ENV_HOME, str(existing))
+        touched: list[object] = []
+        monkeypatch.setattr(paths, "_secure_windows_path", touched.append)
+        monkeypatch.setattr(
+            paths.Path, "chmod", lambda self, mode: touched.append(self)
+        )
 
-        paths.ensure_home()
-
-        if paths.is_windows():
-            assert paths.is_group_or_world_accessible(loose) is False
-        else:
-            assert stat.S_IMODE(loose.stat().st_mode) == paths.HOME_MODE
+        assert paths.ensure_home() == existing
+        assert touched == []
 
     def test_secure_file_restricts_to_owner(self, tmp_path) -> None:
         target = tmp_path / "auth.json"
@@ -139,9 +141,7 @@ class TestPermissions:
         monkeypatch.setattr(paths, "is_windows", lambda: True)
         monkeypatch.setenv("USERNAME", "alpha")
         target = tmp_path / ("state" if directory else "sessions.json")
-        if directory:
-            target.mkdir()
-        else:
+        if not directory:
             target.write_text("{}", encoding="utf-8")
         calls = []
 
@@ -174,7 +174,6 @@ class TestPermissions:
     ) -> None:
         monkeypatch.setattr(paths, "is_windows", lambda: True)
         target = tmp_path / "state"
-        target.mkdir()
         monkeypatch.setenv(paths.ENV_HOME, str(target))
 
         def run(*args, **kwargs):
@@ -184,6 +183,7 @@ class TestPermissions:
 
         with pytest.raises(PermissionError, match="Could not restrict Windows ACL"):
             paths.ensure_home()
+        assert not target.exists(), "a second run would skip the unsecured folder"
 
     def test_detects_a_world_readable_secret_file(self, tmp_path, monkeypatch) -> None:
         target = tmp_path / "auth.json"

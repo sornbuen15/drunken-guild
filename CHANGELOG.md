@@ -7,6 +7,16 @@ The top heading is the version this tree declares in `pyproject.toml`; `Unreleas
 while a release is being prepared, and is renamed to the version when it is tagged
 (`tests/test_install_agents.py::TestTheChangelog`).
 
+## Unreleased
+
+### Fixed
+- The guild block no longer names `skills/...` paths, which exist only in the guild's own repository.
+- The guild block no longer calls Jira optional. Each project's own rules decide.
+- `drunken-init` no longer resets the permissions of an existing `~/.drunken`. Only a new folder is
+  made owner-only; `drunken-doctor` still warns when other users can read it.
+
+**In a project under the guild:** run `drunken-init --guild-block` to refresh its block.
+
 ## 2.3.0 — 2026-12-28
 
 ### Added

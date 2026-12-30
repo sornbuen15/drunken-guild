@@ -18,6 +18,7 @@ volume and points ``DRUNKEN_HOME`` at it; nothing else in the system has to know
 
 from __future__ import annotations
 
+import contextlib
 import locale
 import os
 import shlex
@@ -110,13 +111,28 @@ def auth_db_path() -> ResolvedPath:
 
 
 def ensure_home() -> Path:
-    """Create the state directory if absent and enforce owner-only access."""
+    """Create the state directory, owner-only, if it is absent.
+
+    An existing directory is left as it is: the owner may have opened it to
+    another tool. ``drunken-doctor`` reports one that other users can read.
+    """
     path = home().path
-    path.mkdir(parents=True, exist_ok=True)
-    if is_windows():
-        _secure_windows_path(path)
-    else:
-        path.chmod(HOME_MODE)
+    try:
+        path.mkdir(parents=True)
+    except FileExistsError:
+        if not path.is_dir():
+            raise
+        return path
+    try:
+        if is_windows():
+            _secure_windows_path(path)
+        else:
+            path.chmod(HOME_MODE)
+    except OSError:
+        # Left behind, the next run would take it for the owner's own.
+        with contextlib.suppress(OSError):
+            path.rmdir()
+        raise
     return path
 
 
