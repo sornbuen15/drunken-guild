@@ -38,7 +38,9 @@ ROUTING_RULE: Final = (
     "reviewer role. Planning or breaking work into tickets -> the manager "
     "role. A Jira ticket, if the project uses Jira -> /jira-tickets. Git: "
     "branch, commit, PR, merge strategy -> /git-workflow. End of day or "
-    "closing a session -> /audit. Open one with the Skill or Agent tool; skip "
+    "closing a session -> /audit. A bug or gap in the guild found in another "
+    "project is reported to the Boss for a guild ticket, never fixed from that "
+    "session. Open one with the Skill or Agent tool; skip "
     "them when the work is small or none fits. When the project already has "
     "an example of what is asked, follow it."
 )

@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Final, Optional
 
@@ -115,6 +116,39 @@ def is_guild_file(path_text: str, cwd: str = "") -> bool:
     return _is_guild_by_identity(
         path, skills_root, agents_root, skill_names, agent_names
     )
+
+
+def _checkout_of(path: Path) -> Optional[Path]:
+    """The git checkout or linked worktree that holds *path*, if any."""
+    return next((d for d in (path, *path.parents) if (d / ".git").exists()), None)
+
+
+def _is_guild_checkout(root: Path) -> bool:
+    try:
+        text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return re.search(r'^name\s*=\s*"drunken-guild"', text, re.MULTILINE) is not None
+
+
+def edits_another_guild_checkout(path_text: str, cwd: str, project_dir: str) -> bool:
+    """Is *path_text* guild source, edited by a session of some other project?
+
+    A session with no project, or one outside any repository, is not another
+    project's: there is nothing to say whose it is.
+    """
+    if not project_dir:
+        return False
+    own = _checkout_of(Path(os.path.abspath(project_dir)))
+    if own is None or _is_guild_checkout(own):
+        return False
+    path = Path(path_text).expanduser()
+    if not path.is_absolute():
+        if not cwd:
+            return False
+        path = Path(cwd) / path
+    target = _checkout_of(Path(os.path.realpath(path)))
+    return target is not None and _is_guild_checkout(target)
 
 
 _Identity = tuple[int, int]

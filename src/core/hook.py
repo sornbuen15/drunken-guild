@@ -107,6 +107,13 @@ GUILD_FILE = (
     "reach this machine by reinstalling, never by editing the installed copy."
 )
 
+GUILD_CHECKOUT = (
+    "Blocked by drunken-hook: this session belongs to another project, so it does "
+    "not change the drunken-guild repository. If you found a bug or a gap in the "
+    "guild, report it to the Boss for a guild ticket: what you ran, what "
+    "happened, what you expected and the installed version. A guild session fixes it."
+)
+
 #: The largest Bash/PowerShell command text this floor scans in full.
 #: Measured, not guessed: a 64 KiB command built from many short segments
 #: or one long one still completes in a couple of seconds; several of this
@@ -148,6 +155,21 @@ def _exceeds_scan_length_cap(tool_name: str, tool_input: dict[str, Any]) -> bool
     return (
         len(command_text.encode("utf-8", errors="surrogatepass"))
         > _MAX_SCANNED_COMMAND_LENGTH
+    )
+
+
+def _edits_guild_checkout(
+    tool_name: str, tool_input: dict[str, Any], cwd: str, project_dir: str
+) -> bool:
+    """A file edit in the guild's source by a session of another project."""
+    if pr.canonical_tool(tool_name) != pr.EDIT_TOOL_CANONICAL:
+        return False
+    from . import guild_files
+
+    return any(
+        guild_files.edits_another_guild_checkout(tool_input[key], cwd, project_dir)
+        for key in pr.PATH_KEYS
+        if isinstance(tool_input.get(key), str) and tool_input[key]
     )
 
 
@@ -336,6 +358,9 @@ def _decide_one(payload: dict[str, Any], rules: pr.Rules) -> Decision:
     # rules they carry change in the guild repository and arrive by reinstall.
     if _edits_guild_file(tool_name, tool_input, cwd):
         return Decision("deny", GUILD_FILE)
+    project_dir = str(payload.get("project_dir") or "")
+    if _edits_guild_checkout(tool_name, tool_input, cwd, project_dir):
+        return Decision("deny", GUILD_CHECKOUT)
 
     # 5. Fences on what a shell command does: an agent merging or pushing to a
     # protected branch, a command that destroys work, and Python fed its
@@ -410,6 +435,8 @@ def main(stdin_text: Optional[str] = None) -> int:
             raise ValueError("hook payload was not a JSON object")
 
         cwd = payload.get("cwd") or os.getcwd()
+        # Where the session started, which `cd` does not change.
+        payload["project_dir"] = os.environ.get("CLAUDE_PROJECT_DIR", "")
         decision = decide(payload, pr.load_layered_rules(cwd))
     except Exception as exc:  # noqa: BLE001 - see docstring
         decision = Decision(None, f"permission hook stood aside: {exc}")
