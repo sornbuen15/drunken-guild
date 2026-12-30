@@ -233,13 +233,17 @@ _RESERVED_EMAIL_DOMAINS: Final = ("example.com", "example.org", "example.net")
 # form), the POSIX home-directory roots, `/root/`, any `/mnt/...` mount (the
 # WSL convention for a Windows drive, but not anchored to one drive letter),
 # and a UNC share (`\\server\share\...`). `~/...` is never in this list.
+#
+# A UNC share's prefix is exactly twice as many backslashes as its separator
+# (2 and 1 as typed, 4 and 2 inside JSON), and its host is a plain name. That
+# tells it apart from an escaped regex such as `\\(sys.stdin\\)` or `\\d\\s`.
 _PATH_RE: Final = re.compile(
     r"(?:(?<![A-Za-z])[A-Za-z]:[\\/][^\s\"'<>]*"
     r"|/Users/[^\s\"'<>]*"
     r"|/home/[^\s\"'<>]*"
     r"|/root/[^\s\"'<>]*"
     r"|/mnt/[^\s\"'<>]*"
-    r"|\\\\[^\s\"'<>\\]+\\[^\s\"'<>]*"
+    r"|(?<!\\)(?P<sep>\\+)(?P=sep)(?:\?|[\w.$@-]+)(?P=sep)(?!\\)[^\s\"'<>]*"
     r")"
 )
 
