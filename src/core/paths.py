@@ -18,9 +18,9 @@ volume and points ``DRUNKEN_HOME`` at it; nothing else in the system has to know
 
 from __future__ import annotations
 
-import contextlib
 import locale
 import os
+import secrets
 import shlex
 import stat
 import subprocess
@@ -117,23 +117,31 @@ def ensure_home() -> Path:
     another tool. ``drunken-doctor`` reports one that other users can read.
     """
     path = home().path
-    try:
-        path.mkdir(parents=True)
-    except FileExistsError:
-        if not path.is_dir():
-            raise
+    if path.is_dir():
         return path
+    # Secured under another name first: an existing directory is taken as it
+    # is, so another process must never see this one while it is still open.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(f"{path.name}.{secrets.token_hex(8)}.new")
+    draft.mkdir()
     try:
         if is_windows():
-            _secure_windows_path(path)
+            _secure_windows_path(draft)
         else:
-            path.chmod(HOME_MODE)
+            draft.chmod(HOME_MODE)
+        draft.rename(path)
     except OSError:
-        # Left behind, the next run would take it for the owner's own.
-        with contextlib.suppress(OSError):
-            path.rmdir()
-        raise
+        draft.rmdir()
+        if not path.is_dir():  # not just another process getting there first
+            raise
     return path
+
+
+def ensure_home_above(directory: Path) -> None:
+    """Call before creating *directory*, so that creating it cannot also create
+    the state directory with the default permissions."""
+    if home().path in Path(os.path.abspath(directory)).parents:
+        ensure_home()
 
 
 def secure_file(path: Path) -> None:
