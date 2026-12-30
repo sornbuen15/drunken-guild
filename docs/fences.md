@@ -20,6 +20,7 @@ in a sandbox that cannot write outside the project, and do not turn its approval
 | Unreadable call | a call with no command or path is not waved through | `drunken-hook` (DG-321) | resend the call with its command or path |
 | Hook bypass | git hooks are not skipped or disabled, from the `Bash` tool or the `PowerShell` one, typed directly or hidden behind a wrapper | `drunken-hook` (DG-465, widened to `PowerShell` and wrappers by DG-601) | the Boss runs it |
 | Guild files | installed guild skills and agents are not edited in place | `drunken-hook` (DG-578) | change the guild repository and reinstall |
+| Guild checkout | a session of another project does not edit the guild's source; a bug found there is reported for a guild ticket | `drunken-hook`, from `CLAUDE_PROJECT_DIR`; file edits only, a shell write is not seen | the Boss opens a session in the guild repository |
 | Agent merge | agents do not merge a pull request or push to `main`, `master` or `develop` | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | the Boss merges or pushes |
 | Python on stdin | Python does not read its program from stdin (`python -`, a heredoc, a pipe) | `drunken-hook`, `src/core/hook_fences.py` (DG-588) | write the code to a file; the Boss allows stdin |
 | Done needs review | a Jira issue reaches Done only from In Review | `jira_transition_issue` (DG-588) | the Boss moves the issue in Jira |

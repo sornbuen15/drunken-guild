@@ -1270,7 +1270,7 @@ def main() -> int:
         print(f"error: {exc}")
         return 1
 
-    print(f"state directory : {home}  (mode {oct(paths.HOME_MODE)[2:]})")
+    print(f"state directory : {home}")
     print(f"registry        : {registry_file}  (schema v{document['version']})")
     if project_id:
         print(f"registered      : {project_id}")

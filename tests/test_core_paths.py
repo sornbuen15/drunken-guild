@@ -100,19 +100,55 @@ class TestPermissions:
         else:
             assert stat.S_IMODE(created.stat().st_mode) == paths.HOME_MODE
 
-    def test_ensure_home_tightens_an_existing_loose_directory(
+    def test_ensure_home_leaves_an_existing_directory_alone(
         self, monkeypatch, tmp_path
     ) -> None:
-        loose = tmp_path / "state"
-        loose.mkdir(mode=0o777)
-        monkeypatch.setenv(paths.ENV_HOME, str(loose))
+        """The owner may have opened it to another tool; init must not undo that."""
+        existing = tmp_path / "state"
+        existing.mkdir()
+        monkeypatch.setenv(paths.ENV_HOME, str(existing))
+        touched: list[object] = []
+        monkeypatch.setattr(paths, "_secure_windows_path", touched.append)
+        monkeypatch.setattr(
+            paths.Path, "chmod", lambda self, mode: touched.append(self)
+        )
+
+        assert paths.ensure_home() == existing
+        assert touched == []
+
+    def test_the_state_directory_appears_only_once_it_is_secured(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        """Another process takes an existing directory as it is, so it must
+        never see one that is still open."""
+        target = tmp_path / "state"
+        monkeypatch.setenv(paths.ENV_HOME, str(target))
+        seen: list[bool] = []
+
+        def secure(*args: object) -> None:
+            seen.append(target.exists())
+
+        monkeypatch.setattr(paths, "_secure_windows_path", secure)
+        monkeypatch.setattr(paths.Path, "chmod", secure)
 
         paths.ensure_home()
 
-        if paths.is_windows():
-            assert paths.is_group_or_world_accessible(loose) is False
-        else:
-            assert stat.S_IMODE(loose.stat().st_mode) == paths.HOME_MODE
+        assert seen == [False]
+        assert target.is_dir()
+        assert list(tmp_path.iterdir()) == [target]
+
+    @pytest.mark.parametrize(
+        ("inside", "made"), [("backups/alpha", True), ("../elsewhere", False)]
+    )
+    def test_a_directory_under_the_state_directory_secures_it_first(
+        self, monkeypatch, tmp_path, inside, made
+    ) -> None:
+        state = tmp_path / "state"
+        monkeypatch.setenv(paths.ENV_HOME, str(state))
+
+        paths.ensure_home_above(state / inside)
+
+        assert state.is_dir() is made
 
     def test_secure_file_restricts_to_owner(self, tmp_path) -> None:
         target = tmp_path / "auth.json"
@@ -139,9 +175,7 @@ class TestPermissions:
         monkeypatch.setattr(paths, "is_windows", lambda: True)
         monkeypatch.setenv("USERNAME", "alpha")
         target = tmp_path / ("state" if directory else "sessions.json")
-        if directory:
-            target.mkdir()
-        else:
+        if not directory:
             target.write_text("{}", encoding="utf-8")
         calls = []
 
@@ -156,11 +190,14 @@ class TestPermissions:
         else:
             paths.secure_file(target)
 
+        # A new directory is secured under a temporary name, then renamed.
+        secured = calls[0][0][1]
+        assert secured.startswith(str(target))
         assert [call[0] for call in calls] == [
-            ["icacls", str(target), "/reset"],
+            ["icacls", secured, "/reset"],
             [
                 "icacls",
-                str(target),
+                secured,
                 "/inheritance:r",
                 "/grant:r",
                 f"alpha:{rights}",
@@ -174,7 +211,6 @@ class TestPermissions:
     ) -> None:
         monkeypatch.setattr(paths, "is_windows", lambda: True)
         target = tmp_path / "state"
-        target.mkdir()
         monkeypatch.setenv(paths.ENV_HOME, str(target))
 
         def run(*args, **kwargs):
@@ -184,6 +220,7 @@ class TestPermissions:
 
         with pytest.raises(PermissionError, match="Could not restrict Windows ACL"):
             paths.ensure_home()
+        assert list(tmp_path.iterdir()) == [], "nothing unsecured is left behind"
 
     def test_detects_a_world_readable_secret_file(self, tmp_path, monkeypatch) -> None:
         target = tmp_path / "auth.json"
