@@ -15,6 +15,10 @@ while a release is being prepared, and is renamed to the version when it is tagg
 - `drunken-init` no longer resets the permissions of an existing `~/.drunken`. Only a new folder is
   made owner-only; `drunken-doctor` still warns when other users can read it.
 
+### Added
+- A session of another project may no longer edit the guild's repository. A bug or gap found there is
+  reported to the owner for a guild ticket; the guild block and the session hint say so.
+
 **In a project under the guild:** run `drunken-init --guild-block` to refresh its block.
 
 ## 2.3.0 — 2026-12-28

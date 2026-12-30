@@ -17,6 +17,7 @@ Pointers only — read the skill, role or tool named; do not reason from this ta
 | **end of day / verify what shipped** | `/audit`. |
 | **something destructive, irreversible or merge-worthy needs the Boss's approval** | `/ask-boss`. |
 | **unsure which skill, role or tool fits** | the installed skill INDEX — read it rather than guessing a name from memory. |
+| **a bug or gap in the guild found while working in another project** | report it to the Boss for a guild ticket, and leave the guild's code to a guild session. |
 <!-- guild-block:end -->
 
 ## Intent and authority
