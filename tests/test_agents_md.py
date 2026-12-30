@@ -105,6 +105,22 @@ def test_template_guild_block_matches_root_verbatim() -> None:
     assert _guild_block(template) == _guild_block(root)
 
 
+def test_template_guild_block_names_no_path_inside_this_repository() -> None:
+    """The block is copied into other projects, where `skills/` does not exist."""
+    template = (REPO_ROOT / "src" / "core" / "templates" / "AGENTS.md").read_text(
+        encoding="utf-8"
+    )
+    assert "skills/" not in _guild_block(template)
+
+
+def test_template_guild_block_does_not_call_jira_optional() -> None:
+    """A project may require Jira; the block leaves that to the project."""
+    template = (REPO_ROOT / "src" / "core" / "templates" / "AGENTS.md").read_text(
+        encoding="utf-8"
+    )
+    assert "optional" not in _guild_block(template).lower()
+
+
 def test_retired_md_records_agents_md_reintroduced() -> None:
     retired = (REPO_ROOT / "RETIRED.md").read_text(encoding="utf-8")
     assert "AGENTS.md" in retired

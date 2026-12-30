@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import locale
 import os
+import secrets
 import shlex
 import stat
 import subprocess
@@ -110,14 +111,37 @@ def auth_db_path() -> ResolvedPath:
 
 
 def ensure_home() -> Path:
-    """Create the state directory if absent and enforce owner-only access."""
+    """Create the state directory, owner-only, if it is absent.
+
+    An existing directory is left as it is: the owner may have opened it to
+    another tool. ``drunken-doctor`` reports one that other users can read.
+    """
     path = home().path
-    path.mkdir(parents=True, exist_ok=True)
-    if is_windows():
-        _secure_windows_path(path)
-    else:
-        path.chmod(HOME_MODE)
+    if path.is_dir():
+        return path
+    # Secured under another name first: an existing directory is taken as it
+    # is, so another process must never see this one while it is still open.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(f"{path.name}.{secrets.token_hex(8)}.new")
+    draft.mkdir()
+    try:
+        if is_windows():
+            _secure_windows_path(draft)
+        else:
+            draft.chmod(HOME_MODE)
+        draft.rename(path)
+    except OSError:
+        draft.rmdir()
+        if not path.is_dir():  # not just another process getting there first
+            raise
     return path
+
+
+def ensure_home_above(directory: Path) -> None:
+    """Call before creating *directory*, so that creating it cannot also create
+    the state directory with the default permissions."""
+    if home().path in Path(os.path.abspath(directory)).parents:
+        ensure_home()
 
 
 def secure_file(path: Path) -> None:

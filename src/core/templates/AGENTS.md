@@ -11,12 +11,12 @@ Pointers only — read the skill, role or tool named; do not reason from this ta
 | **an approved task ready to build** | `/build` via the **worker** role. |
 | **a plan, tests, or proposed change to review** | the **reviewer** role. |
 | **planning or breaking work into tasks** | the **manager** role. |
-| **git — branch, commit, PR, merge strategy** | `/git-workflow` (`skills/workflow/git-workflow/SKILL.md`). |
-| **a Jira issue — write, read, or move it** | Optional: `/jira-tickets` plus registered `jira_*` MCP tools. |
+| **git — branch, commit, PR, merge strategy** | `/git-workflow`. |
+| **a Jira issue — write, read, or move it** | `/jira-tickets` plus registered `jira_*` MCP tools, where the project tracks work in Jira. |
 | **start, hand off or close a work session** | `/session-checkpoint` — read the local handoff note at start; update it before handing off. |
 | **end of day / verify what shipped** | `/audit`. |
-| **something destructive, irreversible or merge-worthy needs the Boss's approval** | `/ask-boss` (`skills/workflow/ask-boss/SKILL.md`). |
-| **unsure which skill, role or tool fits** | `skills/INDEX.md` — read it rather than guessing a name from memory. |
+| **something destructive, irreversible or merge-worthy needs the Boss's approval** | `/ask-boss`. |
+| **unsure which skill, role or tool fits** | the installed skill INDEX — read it rather than guessing a name from memory. |
 <!-- guild-block:end -->
 
 ## Principles

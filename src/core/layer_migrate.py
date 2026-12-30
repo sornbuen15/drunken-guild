@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import content_scan, exclude
+from . import content_scan, exclude, paths
 from .errors import ValidationError
 
 #: ``git rm`` takes the paths on the command line; this many at a time keeps it under any limit.
@@ -132,6 +132,7 @@ def _prepare_backup_dir(backup_dir: Path, git_root: Path) -> None:
             f"the backup directory {backup_dir} already holds files.",
             remediation="Pass an empty or new directory; nothing was changed.",
         )
+    paths.ensure_home_above(backup_dir)
     backup_dir.mkdir(parents=True, exist_ok=True)
     _private(backup_dir, directory=True)
 

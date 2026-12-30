@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Final, Optional
 
 from .errors import RegistryError, ValidationError
+from .paths import ensure_home_above
 from .paths import registry_path as default_registry_path
 
 SCHEMA_VERSION: Final = 2
@@ -228,6 +229,7 @@ class ProjectRegistry:
         """Write the project map, preserving whichever schema is already in use."""
         directory = os.path.dirname(self.registry_path)
         if directory:
+            ensure_home_above(Path(self.registry_path))
             os.makedirs(directory, exist_ok=True)
 
         existing = self._read_document()
