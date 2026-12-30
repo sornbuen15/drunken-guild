@@ -1019,3 +1019,10 @@ def test_must_not_flag_backslash_escapes_as_a_unc_share(
     case_id: str, text: str
 ) -> None:
     assert not _paths(text), f"{case_id}: an escaped regex is not a machine path"
+
+
+@pytest.mark.parametrize("host", ["PRINT-SERVER~1", "FILE(SRV)", "FILE&SRV"])
+@pytest.mark.parametrize("escaped", [False, True])
+def test_must_flag_a_share_on_a_host_with_punctuation(host: str, escaped: bool) -> None:
+    text = rf"\\{host}\share\keys.json"
+    assert _paths(json.dumps(text) if escaped else text), f"{host}: a real share"

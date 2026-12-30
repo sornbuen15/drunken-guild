@@ -2844,3 +2844,40 @@ class TestMigratingAProjectThatIsNotRegisteredYet:
             text=True,
         )
         assert status.stdout == "", "a checkout the registry does not name stays as is"
+
+    @pytest.mark.parametrize("where", [".", "sub", "worktree"])
+    def test_another_projects_checkout_is_not_migrated_under_a_new_id(
+        self, tmp_path, capsys, where
+    ) -> None:
+        """A mistyped --project with a stale --path must not untrack someone else's layer."""
+        owned = tmp_path / "first"
+        owned.mkdir()
+        assert run("--project", "alpha", "--path", str(owned)) == 0
+        owned.rmdir()
+        self._tracked_project(owned)
+        if where == "sub":
+            target = owned / "sub"
+            target.mkdir()
+        elif where == "worktree":
+            target = tmp_path / "linked"
+            subprocess.run(
+                ["git", "worktree", "add", "-q", str(target)],
+                cwd=owned,
+                check=True,
+                capture_output=True,
+            )
+        else:
+            target = owned
+        argv = ["--project", "beta", "--path", str(target), "--migrate-ai-layer"]
+        capsys.readouterr()
+
+        assert run(*argv, "--apply") == 1
+        assert "'alpha'" in capsys.readouterr().out
+        status = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=target,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert status.stdout == "", "another project's checkout stays as it was"

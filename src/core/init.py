@@ -838,6 +838,33 @@ def _migration_backup_dir(args: argparse.Namespace, project_id: str) -> Path:
     return paths.home().path / "backups" / f"{project_id}-{stamp}"
 
 
+def _exclude_file(git_root: Path) -> Optional[str]:
+    """The ``info/exclude`` git reads for *git_root*: the same one for a
+    subdirectory and for every linked worktree of a repository."""
+    real = Path(os.path.realpath(git_root))
+    top = next((d for d in (real, *real.parents) if (d / ".git").exists()), real)
+    try:
+        found = exclude.resolve_info_exclude_path(top)
+    except exclude.NotAGitRepositoryError:
+        return None
+    return os.path.normcase(os.path.realpath(found))
+
+
+def _refuse_another_projects_checkout(
+    document: dict[str, Any], project_id: str, git_root: Path
+) -> None:
+    """A mistyped ``--project`` must not migrate a checkout registered under another id."""
+    wanted = _exclude_file(git_root)
+    for other_id, other in document["projects"].items():
+        if wanted is None or other_id == project_id or not other.get("path"):
+            continue
+        if _exclude_file(_resolve_git_root(other, Path(other["path"]))) == wanted:
+            raise ValidationError(
+                f"{git_root} belongs to the repository of {other_id!r}, not {project_id!r}.",
+                remediation=f"Use --project {other_id} to migrate it.",
+            )
+
+
 def _migration_target(
     document: dict[str, Any], project_id: str, args: argparse.Namespace
 ) -> Path:
@@ -859,6 +886,9 @@ def _migration_target(
             entry = {**entry, "path": path}
             if args.git_root:
                 entry["git_root"] = args.git_root
+            _refuse_another_projects_checkout(
+                document, project_id, _resolve_git_root(entry, Path(path))
+            )
         elif os.path.realpath(registered) != os.path.realpath(path):
             raise ValidationError(
                 f"{project_id!r} is registered at {registered}, not {path}.",

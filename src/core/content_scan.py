@@ -235,15 +235,15 @@ _RESERVED_EMAIL_DOMAINS: Final = ("example.com", "example.org", "example.net")
 # and a UNC share (`\\server\share\...`). `~/...` is never in this list.
 #
 # A UNC share's prefix is exactly twice as many backslashes as its separator
-# (2 and 1 as typed, 4 and 2 inside JSON), and its host is a plain name. That
-# tells it apart from an escaped regex such as `\\(sys.stdin\\)` or `\\d\\s`.
+# (2 and 1 as typed, 4 and 2 inside JSON), and its host starts with a letter or
+# digit (or is `?`). That tells it apart from an escaped regex such as `\\(sys.stdin\\)` or `\\d\\s`.
 _PATH_RE: Final = re.compile(
     r"(?:(?<![A-Za-z])[A-Za-z]:[\\/][^\s\"'<>]*"
     r"|/Users/[^\s\"'<>]*"
     r"|/home/[^\s\"'<>]*"
     r"|/root/[^\s\"'<>]*"
     r"|/mnt/[^\s\"'<>]*"
-    r"|(?<!\\)(?P<sep>\\+)(?P=sep)(?:\?|[\w.$@-]+)(?P=sep)(?!\\)[^\s\"'<>]*"
+    r"|(?<!\\)(?P<sep>\\+)(?P=sep)(?:\?|\w[\w!#$%&()@^{}~.-]*)(?P=sep)(?!\\)[^\s\"'<>]*"
     r")"
 )
 
