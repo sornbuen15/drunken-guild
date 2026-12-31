@@ -14,6 +14,11 @@ while a release is being prepared, and is renamed to the version when it is tagg
 - The guild block no longer calls Jira optional. Each project's own rules decide.
 - `drunken-init` no longer resets the permissions of an existing `~/.drunken`. Only a new folder is
   made owner-only; `drunken-doctor` still warns when other users can read it.
+- `drunken-init --migrate-ai-layer --path <checkout>` works on a project that is not registered yet,
+  and the refusal to register a project that tracks `AGENTS.md`/`CLAUDE.md` prints that command.
+  Before, each of the two asked for the other to run first.
+- The content scan no longer reads an escaped regex such as `\\(sys.stdin\\)` as a network share,
+  so `drunken-doctor` stops failing on such a Claude permission rule. A network share is still found.
 
 ### Added
 - A session of another project may no longer edit the guild's repository. A bug or gap found there is

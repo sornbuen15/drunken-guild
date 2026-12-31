@@ -965,3 +965,64 @@ def test_mutation_removing_the_static_constructor_branch_misses_it(
     )
     text = _ps_static_new_line("PSCredential", '"', _secret_value())
     assert content_scan.scan_text(text, "f") == []
+
+
+# --- UNC share versus a backslash escape in an ordinary command string ------------------
+#
+# A UNC share is `\\host\share`; inside JSON every backslash is doubled, so the prefix grows
+# to four and the separator to two. A two-backslash prefix with a two-backslash separator is
+# an escaped regex, not a share.
+
+
+def _paths(text: str) -> list[str]:
+    return [f.matched for f in content_scan.scan_text(text, "x") if f.kind == "path"]
+
+
+@pytest.mark.parametrize(
+    "case_id,text",
+    [
+        ("plain", r"\\fileserver\share\keys.json"),
+        ("plain_admin_share", r"copy \\fileserver\c$\keys.json"),
+        ("plain_wsl", r"\\wsl$\Ubuntu\etc"),
+        ("plain_extended_unc", r"\\?\UNC\fileserver\share"),
+        ("plain_ip", r"\\10.0.0.5\share"),
+        ("json", json.dumps({"dir": r"\\fileserver\share\keys.json"})),
+        ("json_twice", json.dumps(json.dumps({"dir": r"\\fileserver\share"}))),
+    ],
+)
+def test_must_flag_unc_share_in_any_escaping(case_id: str, text: str) -> None:
+    assert _paths(text), f"{case_id}: a real UNC share must still be a finding"
+
+
+@pytest.mark.parametrize(
+    "case_id,text",
+    [
+        (
+            "claude_permission_rule",
+            json.dumps(
+                {
+                    "permissions": {
+                        "allow": [
+                            r'Bash(python3 -c "import sys,json; '
+                            r'd=json.load\(sys.stdin\); print\(1\)")'
+                        ]
+                    }
+                }
+            ),
+        ),
+        ("json_escaped_classes", json.dumps(r"grep -E '\d\s\w'")),
+        ("json_escaped_dots", json.dumps(r"find . -regex .*\.\(py\)")),
+        ("plain_double_escaped_parens", r"sed 's/\\(a\\)/b/'"),
+    ],
+)
+def test_must_not_flag_backslash_escapes_as_a_unc_share(
+    case_id: str, text: str
+) -> None:
+    assert not _paths(text), f"{case_id}: an escaped regex is not a machine path"
+
+
+@pytest.mark.parametrize("host", ["PRINT-SERVER~1", "FILE(SRV)", "FILE&SRV"])
+@pytest.mark.parametrize("escaped", [False, True])
+def test_must_flag_a_share_on_a_host_with_punctuation(host: str, escaped: bool) -> None:
+    text = rf"\\{host}\share\keys.json"
+    assert _paths(json.dumps(text) if escaped else text), f"{host}: a real share"
